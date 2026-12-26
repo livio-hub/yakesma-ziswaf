@@ -170,7 +170,9 @@ export const DONOR_CATEGORIES = [
 
 export const DEFAULT_APP_SETTINGS = {
   targetAmount: 6000000,
-  periodLabel: new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric' }).format(new Date()),
+  periodLabel: '27 Des 2026 – 11 Mar 2027',
+  periodStartDate: '2026-12-27',
+  periodEndDate: '2027-03-11',
   zakatFitrahPerJiwa: 45000,
   nisabEmas: 119000000,
   prodaList: DEFAULT_PRODA_LIST,

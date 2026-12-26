@@ -74,6 +74,12 @@ function mergeSettingsWithMigrations(rawData) {
   if (isLegacyDefaultBankAccounts(merged.bankAccounts)) {
     merged = { ...merged, bankAccounts: DEFAULT_BANK_ACCOUNTS };
   }
+  if (!merged.periodStartDate) {
+    merged = { ...merged, periodStartDate: DEFAULT_APP_SETTINGS.periodStartDate };
+  }
+  if (!merged.periodEndDate) {
+    merged = { ...merged, periodEndDate: DEFAULT_APP_SETTINGS.periodEndDate };
+  }
   return merged;
 }
 
@@ -150,7 +156,8 @@ export async function ensureAppSettings(userProfile) {
         isLegacyDefaultAkadCatalog(data.akadCatalog) ||
         getMissingOfficialAkads(data.akadCatalog).length > 0;
       const needsBankMig = isLegacyDefaultBankAccounts(data.bankAccounts);
-      if (needsAkadMig || needsBankMig) {
+      const needsPeriodMig = !data.periodStartDate || !data.periodEndDate;
+      if (needsAkadMig || needsBankMig || needsPeriodMig) {
         const migrated = mergeSettingsWithMigrations(data);
         if (userProfile?.role === 'admin') {
           const payload = {
@@ -602,9 +609,20 @@ export async function importBankMutationsToDb(rows, existingMutations, actor) {
 }
 
 export async function saveAppSettings(nextSettings, actor) {
+  const startDate = String(nextSettings.periodStartDate || DEFAULT_APP_SETTINGS.periodStartDate).trim().slice(0, 10);
+  const endDate = String(nextSettings.periodEndDate || DEFAULT_APP_SETTINGS.periodEndDate).trim().slice(0, 10);
+  const isoRe = /^\d{4}-\d{2}-\d{2}$/;
+  if (!isoRe.test(startDate) || !isoRe.test(endDate)) {
+    throw new Error('Format tanggal mulai dan tanggal selesai periode tidak valid.');
+  }
+  if (startDate > endDate) {
+    throw new Error('Tanggal selesai periode harus sama dengan atau setelah tanggal mulai periode.');
+  }
   const now = new Date().toISOString();
   const payload = {
     ...nextSettings,
+    periodStartDate: startDate,
+    periodEndDate: endDate,
     targetAmount: Number(nextSettings.targetAmount) || 6000000,
     zakatFitrahPerJiwa: Number(nextSettings.zakatFitrahPerJiwa) || 45000,
     nisabEmas: Number(nextSettings.nisabEmas) || 119000000,
@@ -618,7 +636,7 @@ export async function saveAppSettings(nextSettings, actor) {
       entityType: 'app_settings',
       entityId: 'main',
       actor,
-      summary: `Perbarui Master Data · Target Rp ${payload.targetAmount.toLocaleString('id-ID')} · Periode ${payload.periodLabel}`,
+      summary: `Perbarui Master Data · Target Rp ${payload.targetAmount.toLocaleString('id-ID')} · Periode ${startDate} s/d ${endDate}`,
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'app_settings/main');

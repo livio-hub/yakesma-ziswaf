@@ -29,6 +29,7 @@ import {
 } from '../lib/dataService';
 import BackupPanel from './BackupPanel';
 import AdminRosterSection from './AdminRosterSection';
+import ReceiptSeriesChart from './ReceiptSeriesChart';
 
 export default function AdminPortal({
   activeTab,
@@ -588,6 +589,15 @@ export default function AdminPortal({
           </div>
         </div>
 
+        {/* Grafik Series Capaian Penerimaan */}
+        <ReceiptSeriesChart
+          donations={scopedVerifiedDonations}
+          startDate={settings.periodStartDate || '2026-12-27'}
+          endDate={settings.periodEndDate || '2027-03-11'}
+          scopeLabel={activeBucket ? activeBucket.label : 'Semua Rekening + Tunai'}
+          showToast={showToast}
+        />
+
         <div className="grid grid-cols-3 gap-2.5 text-center">
           <div className="rounded-2xl bg-rose-50 border border-rose-200 p-3">
             <div className="text-2xl font-bold text-rose-700">{belumCnt}</div>
@@ -1136,6 +1146,28 @@ export default function AdminPortal({
               type="text"
               value={draft.periodLabel}
               onChange={(e) => setDraft((p) => ({ ...p, periodLabel: e.target.value }))}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              Tanggal Mulai Periode (Grafik Series)
+            </label>
+            <input
+              type="date"
+              value={draft.periodStartDate || '2026-12-27'}
+              onChange={(e) => setDraft((p) => ({ ...p, periodStartDate: e.target.value }))}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              Tanggal Selesai Periode (Grafik Series)
+            </label>
+            <input
+              type="date"
+              value={draft.periodEndDate || '2027-03-11'}
+              onChange={(e) => setDraft((p) => ({ ...p, periodEndDate: e.target.value }))}
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
           </div>

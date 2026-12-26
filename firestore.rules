@@ -286,9 +286,15 @@ service cloud.firestore {
 
     function isValidAppSettings(data) {
       return data.keys().hasAll(['targetAmount', 'periodLabel', 'prodaList', 'bankAccounts', 'akadCatalog', 'programList', 'updatedAt'])
-        && data.keys().hasOnly(['targetAmount', 'periodLabel', 'zakatFitrahPerJiwa', 'nisabEmas', 'prodaList', 'bankAccounts', 'akadCatalog', 'programList', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly([
+          'targetAmount', 'periodLabel', 'periodStartDate', 'periodEndDate',
+          'zakatFitrahPerJiwa', 'nisabEmas', 'prodaList', 'bankAccounts', 'akadCatalog', 'programList', 'updatedAt', 'updatedBy'
+        ])
         && data.targetAmount is number && data.targetAmount > 0 && data.targetAmount <= 100000000000
         && isStringBetween(data.periodLabel, 1, 60)
+        && (!('periodStartDate' in data) || (data.periodStartDate is string && data.periodStartDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && (!('periodEndDate' in data) || (data.periodEndDate is string && data.periodEndDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && (!('periodStartDate' in data) || !('periodEndDate' in data) || data.periodStartDate <= data.periodEndDate)
         && (!('zakatFitrahPerJiwa' in data) || (data.zakatFitrahPerJiwa is number && data.zakatFitrahPerJiwa >= 0 && data.zakatFitrahPerJiwa <= 10000000))
         && (!('nisabEmas' in data) || (data.nisabEmas is number && data.nisabEmas >= 0 && data.nisabEmas <= 100000000000))
         && data.prodaList is list && data.prodaList.size() >= 1 && data.prodaList.size() <= 30 && data.prodaList[0] is map
