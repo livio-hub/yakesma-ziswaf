@@ -16,11 +16,13 @@ import {
   parseBankCsv,
 } from '../lib/csvParser';
 import { importBankMutationsToDb } from '../lib/dataService';
+import BackupPanel from './BackupPanel';
 
 export default function OperatorPortal({
   activeTab,
   profile,
   settings,
+  donors,
   donations,
   dbMutations,
   localMutations,
@@ -456,6 +458,20 @@ export default function OperatorPortal({
           )}
         </div>
       </div>
+    );
+  }
+
+  if (activeTab === 'backup') {
+    return (
+      <BackupPanel
+        roleScope="operator"
+        profile={profile}
+        settings={settings}
+        donors={donors}
+        donations={donations}
+        dbMutations={dbMutations}
+        showToast={showToast}
+      />
     );
   }
 

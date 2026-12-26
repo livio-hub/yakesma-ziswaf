@@ -16,13 +16,16 @@ import {
 } from '../lib/constants';
 import { downloadCsvReport } from '../lib/csvParser';
 import { saveAppSettings, updateUserByAdmin } from '../lib/dataService';
+import BackupPanel from './BackupPanel';
 
 export default function AdminPortal({
   activeTab,
   profile,
   settings,
   users,
+  donors,
   donations,
+  dbMutations,
   auditLogs,
   showToast,
 }) {
@@ -514,6 +517,18 @@ export default function AdminPortal({
   if (activeTab === 'laporan') {
     return (
       <div className="space-y-4">
+        <BackupPanel
+          roleScope="admin"
+          profile={profile}
+          settings={settings}
+          users={users}
+          donors={donors}
+          donations={donations}
+          dbMutations={dbMutations}
+          auditLogs={auditLogs}
+          showToast={showToast}
+        />
+
         <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 shadow-xs">
           <div className="font-bold text-sm text-slate-900">Ekspor Laporan Keuangan (CSV / Excel)</div>
           <div className="grid sm:grid-cols-2 gap-2.5">

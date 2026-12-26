@@ -4,6 +4,7 @@ import {
   BarChart3,
   CheckCircle2,
   ClipboardList,
+  Database,
   FileSpreadsheet,
   FileText,
   Home,
@@ -45,6 +46,7 @@ const WORKSPACE_TABS = {
     { key: 'antrean', label: 'Antrean', icon: CheckCircle2 },
     { key: 'mutasi', label: 'Mutasi CSV', icon: FileSpreadsheet },
     { key: 'riwayat', label: 'Riwayat', icon: ClipboardList },
+    { key: 'backup', label: 'Backup', icon: Database },
   ],
   admin: [
     { key: 'dashboard', label: 'Dashboard', icon: BarChart3 },
@@ -429,6 +431,7 @@ export default function App() {
               activeTab={activeTab}
               profile={profile}
               settings={settings}
+              donors={donors}
               donations={donations}
               dbMutations={dbMutations}
               localMutations={localMutations}
@@ -444,7 +447,9 @@ export default function App() {
               profile={profile}
               settings={settings}
               users={users}
+              donors={donors}
               donations={donations}
+              dbMutations={dbMutations}
               auditLogs={auditLogs}
               showToast={showToast}
             />
