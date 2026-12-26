@@ -6,7 +6,6 @@
     </linearGradient>
   </defs>
   <rect width="128" height="128" rx="28" fill="url(#g)"/>
-  <path d="M40 36 L64 68 L88 36" fill="none" stroke="#ffffff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M64 68 L64 94" fill="none" stroke="#ffffff" stroke-width="12" stroke-linecap="round"/>
-  <circle cx="94" cy="90" r="8" fill="#fbbf24"/>
+  <path d="M44 94 V36 H70 C84 36 92 44 92 55 C92 66 84 74 70 74 H44" fill="none" stroke="#ffffff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="92" cy="90" r="8" fill="#fbbf24"/>
 </svg>

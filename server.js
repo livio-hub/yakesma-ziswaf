@@ -36,5 +36,5 @@ app.get('*', (_req, res) => {
 });
 
 app.listen(PORT, HOST, () => {
-  console.log(`YAKESMA ZISWAF running at http://localhost:${PORT}`);
+  console.log(`Panziswil Babel running at http://localhost:${PORT}`);
 });

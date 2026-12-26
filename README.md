@@ -1,4 +1,4 @@
-# YAKESMA ZISWAF — Bangka Belitung
+# Panziswil Babel
 
 Aplikasi web responsif (*mobile-first* & PWA) untuk pencatatan, verifikasi, dan monitoring target penghimpunan Zakat, Infak, Sedekah, Wakaf, dan DSKL/Fidyah bagi **YAKESMA Wilayah Kepulauan Bangka Belitung**.
 

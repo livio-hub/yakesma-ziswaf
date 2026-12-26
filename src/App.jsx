@@ -218,9 +218,9 @@ export default function App() {
       <div className="min-h-screen bg-slate-50 grid place-items-center p-6">
         <div className="text-center space-y-2">
           <div className="w-12 h-12 mx-auto rounded-2xl bg-emerald-600 text-white font-bold text-xl grid place-items-center animate-pulse">
-            Y
+            P
           </div>
-          <div className="text-sm font-semibold text-slate-600">Memuat YAKESMA ZISWAF...</div>
+          <div className="text-sm font-semibold text-slate-600">Memuat Panziswil Babel...</div>
         </div>
       </div>
     );
@@ -236,7 +236,7 @@ export default function App() {
         <div className="max-w-sm w-full bg-white border border-slate-200 rounded-2xl p-6 text-center space-y-3 shadow-xs">
           <div className="font-bold text-lg text-slate-900">Akun Dinonaktifkan</div>
           <p className="text-sm text-slate-600">
-            Akun <b>{profile.email}</b> sedang dinonaktifkan oleh Admin YAKESMA. Hubungi pengurus wilayah untuk mengaktifkan kembali.
+            Akun <b>{profile.email}</b> sedang dinonaktifkan oleh Admin Panziswil Babel. Hubungi pengurus wilayah untuk mengaktifkan kembali.
           </p>
           <button
             onClick={handleLogout}
@@ -259,11 +259,11 @@ export default function App() {
         <div className="space-y-5">
           <div className="flex items-center gap-2.5 px-1">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white font-bold grid place-items-center shrink-0">
-              Y
+              P
             </div>
             <div className="min-w-0">
-              <div className="font-bold text-sm leading-tight truncate">YAKESMA ZISWAF</div>
-              <div className="text-[11px] text-slate-500 truncate">Bangka Belitung</div>
+              <div className="font-bold text-sm leading-tight truncate">Panziswil Babel</div>
+              <div className="text-[11px] text-slate-500 truncate">YAKESMA Bangka Belitung</div>
             </div>
           </div>
 
@@ -360,10 +360,10 @@ export default function App() {
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white font-bold text-sm grid place-items-center shrink-0">
-                Y
+                P
               </div>
               <div className="min-w-0">
-                <div className="font-bold text-sm leading-tight truncate">YAKESMA ZISWAF</div>
+                <div className="font-bold text-sm leading-tight truncate">Panziswil Babel</div>
                 <div className="text-[11px] text-slate-500 truncate">
                   {profile.name} · Proda {profile.proda}
                 </div>

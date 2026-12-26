@@ -68,11 +68,11 @@ export function downloadBszPdf(donation) {
   doc.rect(0, 0, pageW, 28, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(15);
-  doc.text('YAKESMA', 12, 12);
+  doc.setFontSize(14);
+  doc.text('PANZISWIL BABEL', 12, 12);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  doc.text('Lembaga Amil Zakat Nasional — Wilayah Kepulauan Bangka Belitung', 12, 18);
+  doc.text('YAKESMA — Wilayah Kepulauan Bangka Belitung', 12, 18);
   doc.text('Bukti Setor Zakat, Infak, Sedekah & Wakaf (BSZ)', 12, 23);
 
   doc.setFont('helvetica', 'bold');
@@ -171,7 +171,7 @@ export function downloadBszPdf(donation) {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7);
   doc.setTextColor(148, 163, 184);
-  doc.text('Dokumen ini diterbitkan secara elektronik oleh YAKESMA Wilayah Kepulauan Bangka Belitung.', pageW / 2, 200, { align: 'center' });
+  doc.text('Dokumen ini diterbitkan secara elektronik oleh Panziswil Babel (YAKESMA Kepulauan Bangka Belitung).', pageW / 2, 200, { align: 'center' });
 
   const safeName = (donation.bszNumber || donation.regNo || 'BSZ').replace(/[^\w-]+/g, '_');
   doc.save(`${safeName}.pdf`);
@@ -186,7 +186,7 @@ export function buildWhatsAppBszLink(donation) {
   const msg = [
     `Assalamu'alaikum Bapak/Ibu *${donation.donorName}*,`,
     '',
-    `Alhamdulillah, donasi ZISWAF Anda melalui *YAKESMA Bangka Belitung* telah *TERVERIFIKASI (SAH)*:`,
+    `Alhamdulillah, donasi ZISWAF Anda melalui *Panziswil Babel (YAKESMA Bangka Belitung)* telah *TERVERIFIKASI (SAH)*:`,
     '',
     `No. BSZ: *${donation.bszNumber || '-'}*`,
     `No. Registrasi: ${donation.regNo}`,

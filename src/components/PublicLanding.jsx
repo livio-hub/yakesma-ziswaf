@@ -49,11 +49,11 @@ export default function PublicLanding({ settings, onSignIn, authState }) {
         <div className="max-w-5xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white font-bold grid place-items-center shadow-sm shrink-0">
-              Y
+              P
             </div>
             <div className="min-w-0">
-              <div className="font-bold text-slate-900 leading-tight truncate">YAKESMA ZISWAF</div>
-              <div className="text-xs text-slate-500 truncate">Wilayah Kepulauan Bangka Belitung</div>
+              <div className="font-bold text-slate-900 leading-tight truncate">Panziswil Babel</div>
+              <div className="text-xs text-slate-500 truncate">YAKESMA Wilayah Kepulauan Bangka Belitung</div>
             </div>
           </div>
           <button
@@ -75,7 +75,7 @@ export default function PublicLanding({ settings, onSignIn, authState }) {
             Transparan · Terverifikasi · Bukti Setor Zakat (BSZ) Otomatis
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold leading-tight max-w-2xl">
-            Sistem Pencatatan & Verifikasi Zakat, Infak, Wakaf, dan Sedekah YAKESMA Babel
+            Panziswil Babel — Sistem Pencatatan & Verifikasi Zakat, Infak, Wakaf, dan Sedekah
           </h1>
           <p className="text-emerald-50 text-sm sm:text-base mt-3 max-w-2xl leading-relaxed">
             Memudahkan Relawan Amil 7 Kab/Kota Bangka Belitung melaporkan donasi transfer maupun tunai, Operator Keuangan memverifikasi mutasi rekening koran, serta Donatur memantau status dan mengunduh BSZ.

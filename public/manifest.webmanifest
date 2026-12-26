@@ -1,7 +1,7 @@
 {
-  "name": "YAKESMA ZISWAF Bangka Belitung",
-  "short_name": "YAKESMA",
-  "description": "Sistem Pencatatan, Verifikasi, dan Monitoring Target ZISWAF YAKESMA Kepulauan Bangka Belitung",
+  "name": "Panziswil Babel",
+  "short_name": "Panziswil",
+  "description": "Panziswil Babel — Sistem Pencatatan, Verifikasi, dan Monitoring Target ZISWAF YAKESMA Kepulauan Bangka Belitung",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f8fafc",

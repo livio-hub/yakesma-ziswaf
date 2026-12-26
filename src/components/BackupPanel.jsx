@@ -62,7 +62,7 @@ export default function BackupPanel({
     });
 
     const payload = {
-      app: 'YAKESMA ZISWAF Bangka Belitung',
+      app: 'Panziswil Babel',
       backupVersion: '1.0',
       scope: roleScope,
       includeProofImages,
@@ -97,14 +97,14 @@ export default function BackupPanel({
     };
 
     const suffix = includeProofImages ? 'lengkap' : 'ringkas';
-    downloadJsonFile(`backup_yakesma_${roleScope}_${suffix}_${slug}.json`, payload);
+    downloadJsonFile(`backup_panziswil_babel_${roleScope}_${suffix}_${slug}.json`, payload);
     showToast(`Backup JSON (${suffix}) berhasil diunduh.`);
   };
 
   const handleCsvDonations = () => {
     const slug = timestampSlug();
     downloadCsvReport(
-      `backup_transaksi_yakesma_${slug}.csv`,
+      `backup_transaksi_panziswil_babel_${slug}.csv`,
       [
         'No Registrasi',
         'No BSZ',
@@ -160,7 +160,7 @@ export default function BackupPanel({
   const handleCsvDonors = () => {
     const slug = timestampSlug();
     downloadCsvReport(
-      `backup_donatur_yakesma_${slug}.csv`,
+      `backup_donatur_panziswil_babel_${slug}.csv`,
       ['Nama Donatur', 'Kategori', 'No WA', 'Email', 'NPWP', 'Alamat', 'Proda'],
       donors.map((d) => [
         d.name,
@@ -219,7 +219,7 @@ export default function BackupPanel({
       const text = await file.text();
       const parsed = JSON.parse(text);
       if (!parsed?.data || !Array.isArray(parsed.data.donations)) {
-        setVerifyResult({ ok: false, message: 'Format file bukan backup YAKESMA yang valid.' });
+        setVerifyResult({ ok: false, message: 'Format file bukan backup Panziswil Babel yang valid.' });
         return;
       }
       const dList = parsed.data.donations || [];

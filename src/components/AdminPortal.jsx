@@ -108,7 +108,7 @@ export default function AdminPortal({
 
   const exportBySegment = () => {
     downloadCsvReport(
-      'laporan_yakesma_per_segmen_akad.csv',
+      'laporan_panziswil_babel_per_segmen_akad.csv',
       ['Segmen Akad', 'Total Terverifikasi (Rp)'],
       segmentStats.list.map((s) => [s.seg, s.total])
     );
@@ -117,7 +117,7 @@ export default function AdminPortal({
 
   const exportByProda = () => {
     downloadCsvReport(
-      'laporan_yakesma_per_kab_kota.csv',
+      'laporan_panziswil_babel_per_kab_kota.csv',
       ['Wilayah / Proda', 'Kode', 'Total Terverifikasi (Rp)'],
       prodaStats.list.map((p) => [p.name, p.code, p.total])
     );
@@ -126,7 +126,7 @@ export default function AdminPortal({
 
   const exportByAmil = () => {
     downloadCsvReport(
-      'laporan_yakesma_target_relawan.csv',
+      'laporan_panziswil_babel_target_relawan.csv',
       ['ID Amil', 'Nama Relawan', 'Proda', 'Jumlah Transaksi SAH', 'Perolehan (Rp)', 'Target (Rp)', 'Status Target', 'Keterangan'],
       amilStats.map((a) => [
         a.user.amilId,
@@ -144,7 +144,7 @@ export default function AdminPortal({
 
   const exportAllTransactions = () => {
     downloadCsvReport(
-      'laporan_yakesma_semua_transaksi.csv',
+      'laporan_panziswil_babel_semua_transaksi.csv',
       [
         'No Registrasi',
         'No BSZ',
