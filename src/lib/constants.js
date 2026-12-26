@@ -96,6 +96,17 @@ export const CLUSTER_META = {
   },
 };
 
+export const SALIMAH_PD_LIST = [
+  'PW Bangka Belitung',
+  'PD Bangka Barat',
+  'PD Bangka Selatan',
+  'PD Bangka Tengah',
+  'PD Bangka',
+  'PD Pangkalpinang',
+  'PD Belitung',
+  'PD Belitung Timur',
+];
+
 export function formatBankAccountValue(acc) {
   if (!acc) return 'BSI Yakesma 7087589506';
   const num = String(acc.accountNumber || '').trim();

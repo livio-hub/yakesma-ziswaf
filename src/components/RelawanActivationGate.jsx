@@ -10,7 +10,7 @@ import {
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
-import { STATUS_META, fmtDate, fmtDateTime, rp } from '../lib/constants';
+import { SALIMAH_PD_LIST, STATUS_META, fmtDate, fmtDateTime, rp } from '../lib/constants';
 import { normalizeRelawanId } from '../lib/relawanImport';
 import { submitRelawanIdRequest } from '../lib/dataService';
 
@@ -35,6 +35,9 @@ export default function RelawanActivationGate({
     profile.requestedProda || settings?.prodaList?.[0]?.name || 'Pangkalpinang'
   );
   const [cluster, setCluster] = useState(profile.requestedCluster || profile.cluster || 'Umum');
+  const [salimahPd, setSalimahPd] = useState(
+    profile.requestedSalimahPd || profile.salimahPd || SALIMAH_PD_LIST[0]
+  );
   const [note, setNote] = useState(
     profile.requestNote && !profile.requestNote.startsWith('Ditolak Admin:')
       ? profile.requestNote
@@ -70,6 +73,7 @@ export default function RelawanActivationGate({
         requestedAmilId: cleanedId,
         requestedProda: proda,
         requestedCluster: cluster,
+        requestedSalimahPd: cluster === 'Salimah' ? salimahPd : '',
         requestNote: finalNote,
       });
       setEditingPending(false);
@@ -171,7 +175,11 @@ export default function RelawanActivationGate({
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-slate-600">Klaster Relawan</span>
-                  <span className="font-semibold text-slate-900">{profile.requestedCluster || 'Umum'}</span>
+                  <span className="font-semibold text-slate-900">
+                    {profile.requestedCluster === 'Salimah'
+                      ? `Salimah (${profile.requestedSalimahPd || '-'})`
+                      : 'Umum'}
+                  </span>
                 </div>
                 {profile.requestNote && (
                   <div className="pt-1 border-t border-amber-200/70 text-xs text-amber-900">
@@ -315,6 +323,25 @@ export default function RelawanActivationGate({
                   ))}
                 </div>
               </div>
+
+              {cluster === 'Salimah' && (
+                <div>
+                  <label className="block text-xs font-semibold text-fuchsia-800 mb-1">
+                    Salimah Bangka Belitung/PD <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={salimahPd}
+                    onChange={(e) => setSalimahPd(e.target.value)}
+                    className="w-full rounded-xl border border-fuchsia-300 bg-fuchsia-50/40 px-3 py-2.5 text-sm font-medium text-slate-900 focus:outline-none focus:border-fuchsia-600"
+                  >
+                    {SALIMAH_PD_LIST.map((pd) => (
+                      <option key={pd} value={pd}>
+                        {pd}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div className="grid sm:grid-cols-2 gap-3">
                 <div>

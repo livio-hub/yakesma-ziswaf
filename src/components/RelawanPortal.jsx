@@ -348,6 +348,14 @@ export default function RelawanPortal({
             <span className="text-slate-500">Wilayah Tugas (terkunci)</span>
             <span className="font-semibold text-emerald-700">Proda {profile.proda}</span>
           </div>
+          {profile.cluster === 'Salimah' && (
+            <div className="flex justify-between">
+              <span className="text-slate-500">Klaster Salimah</span>
+              <span className="font-semibold text-fuchsia-700">
+                {profile.salimahPd || 'Salimah Bangka Belitung'}
+              </span>
+            </div>
+          )}
           <div className="flex justify-between">
             <span className="text-slate-500">Email</span>
             <span className="text-slate-700">{profile.email}</span>

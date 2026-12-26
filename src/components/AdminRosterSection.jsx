@@ -15,7 +15,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import { ROLE_META, fmtDateTime } from '../lib/constants';
+import { ROLE_META, SALIMAH_PD_LIST, fmtDateTime } from '../lib/constants';
 import { SEED_RELAWAN_IDS } from '../lib/relawanSeed';
 import { normalizeRelawanId, parseRelawanFile } from '../lib/relawanImport';
 import {
@@ -25,6 +25,7 @@ import {
   importRelawanRosterBatch,
   rejectRelawanIdRequest,
   toggleRelawanRosterCluster,
+  updateRelawanRosterSalimahPd,
   upsertRelawanRosterItem,
   upsertStaffInvite,
 } from '../lib/dataService';
@@ -53,6 +54,7 @@ export default function AdminRosterSection({
     role: 'relawan',
     proda: settings?.prodaList?.[0]?.name || 'Pangkalpinang',
     cluster: 'Umum',
+    salimahPd: SALIMAH_PD_LIST[0],
   });
   const [savingAdd, setSavingAdd] = useState(false);
   const [addError, setAddError] = useState('');
@@ -112,7 +114,8 @@ export default function AdminRosterSection({
         (r.linkedEmail || '').toLowerCase().includes(q) ||
         (r.linkedName || '').toLowerCase().includes(q) ||
         (r.proda || '').toLowerCase().includes(q) ||
-        (r.cluster || '').toLowerCase().includes(q)
+        (r.cluster || '').toLowerCase().includes(q) ||
+        (r.salimahPd || '').toLowerCase().includes(q)
       );
     });
   }, [relawanRoster, rosterFilter, rosterSearch]);
@@ -125,11 +128,14 @@ export default function AdminRosterSection({
       matchedRoster?.cluster === 'Salimah' || u.requestedCluster === 'Salimah' || u.cluster === 'Salimah'
         ? 'Salimah'
         : 'Umum';
+    const defaultPd =
+      matchedRoster?.salimahPd || u.requestedSalimahPd || u.salimahPd || SALIMAH_PD_LIST[0];
     return {
       amilId: u.requestedAmilId || '',
       proda: u.requestedProda || u.proda || settings?.prodaList?.[0]?.name || 'Pangkalpinang',
       role: u.role || 'relawan',
       cluster: defaultCluster,
+      salimahPd: defaultCluster === 'Salimah' ? defaultPd : '',
       name: u.name || '',
     };
   };
@@ -137,10 +143,26 @@ export default function AdminRosterSection({
   const handleToggleCluster = async (item) => {
     setTogglingId(item.relawanId);
     try {
-      const next = await toggleRelawanRosterCluster(item, profile);
-      showToast(`ID ${item.relawanId} ditandai sebagai Klaster ${next}.`);
+      const res = await toggleRelawanRosterCluster(item, profile);
+      showToast(
+        res.cluster === 'Salimah'
+          ? `ID ${item.relawanId} ditandai Salimah (${res.salimahPd}). Pilih PD-nya jika perlu.`
+          : `ID ${item.relawanId} diubah ke Klaster Umum.`
+      );
     } catch (err) {
       showToast(`Gagal mengubah klaster: ${err.message}`);
+    } finally {
+      setTogglingId('');
+    }
+  };
+
+  const handleChangeSalimahPd = async (item, nextPd) => {
+    setTogglingId(item.relawanId);
+    try {
+      await updateRelawanRosterSalimahPd(item, nextPd, profile);
+      showToast(`Salimah PD untuk ${item.relawanId} disimpan: ${nextPd}.`);
+    } catch (err) {
+      showToast(`Gagal mengubah Salimah PD: ${err.message}`);
     } finally {
       setTogglingId('');
     }
@@ -215,6 +237,7 @@ export default function AdminRosterSection({
             email: cleanEmail,
             role: addForm.role,
             cluster: addForm.cluster,
+            salimahPd: addForm.cluster === 'Salimah' ? addForm.salimahPd : '',
           },
           relawanRoster,
           users,
@@ -224,7 +247,7 @@ export default function AdminRosterSection({
         showToast(
           res.linked
             ? `ID ${res.relawanId} berhasil ditambahkan dan ditautkan ke ${cleanEmail}.`
-            : `ID ${res.relawanId} (${addForm.cluster}) ditambahkan ke Master Roster.`
+            : `ID ${res.relawanId} (${addForm.cluster}${addForm.cluster === 'Salimah' ? ` · ${addForm.salimahPd}` : ''}) ditambahkan ke Master Roster.`
         );
       } else {
         const res = await upsertStaffInvite(
@@ -234,6 +257,7 @@ export default function AdminRosterSection({
             role: addForm.role,
             proda: addForm.proda,
             cluster: addForm.cluster,
+            salimahPd: addForm.cluster === 'Salimah' ? addForm.salimahPd : '',
             amilId: '',
           },
           users,
@@ -462,7 +486,13 @@ export default function AdminRosterSection({
                       </label>
                       <select
                         value={draft.cluster || 'Umum'}
-                        onChange={(e) => setDraftField(u.uid, u, { cluster: e.target.value })}
+                        onChange={(e) => {
+                          const nextC = e.target.value;
+                          setDraftField(u.uid, u, {
+                            cluster: nextC,
+                            salimahPd: nextC === 'Salimah' ? (draft.salimahPd || SALIMAH_PD_LIST[0]) : '',
+                          });
+                        }}
                         className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                       >
                         <option value="Umum">Umum</option>
@@ -483,6 +513,24 @@ export default function AdminRosterSection({
                         <option value="admin">Admin / Pimpinan</option>
                       </select>
                     </div>
+                    {draft.cluster === 'Salimah' && (
+                      <div className="sm:col-span-5">
+                        <label className="block text-[10px] font-semibold text-fuchsia-700 mb-1">
+                          Salimah Bangka Belitung/PD
+                        </label>
+                        <select
+                          value={draft.salimahPd || SALIMAH_PD_LIST[0]}
+                          onChange={(e) => setDraftField(u.uid, u, { salimahPd: e.target.value })}
+                          className="w-full rounded-lg border border-fuchsia-300 bg-fuchsia-50/40 px-2.5 py-1.5 text-xs font-medium"
+                        >
+                          {SALIMAH_PD_LIST.map((pd) => (
+                            <option key={pd} value={pd}>
+                              {pd}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
                   </div>
 
                   {rejectingUid === u.uid ? (
@@ -764,6 +812,25 @@ export default function AdminRosterSection({
             </button>
           </div>
 
+          {addForm.cluster === 'Salimah' && (
+            <div>
+              <label className="block text-[11px] font-semibold text-fuchsia-800 mb-1">
+                Salimah Bangka Belitung/PD
+              </label>
+              <select
+                value={addForm.salimahPd || SALIMAH_PD_LIST[0]}
+                onChange={(e) => setAddForm((p) => ({ ...p, salimahPd: e.target.value }))}
+                className="w-full rounded-xl border border-fuchsia-300 bg-fuchsia-50/40 px-3 py-2 text-xs font-medium focus:outline-none focus:border-fuchsia-600"
+              >
+                {SALIMAH_PD_LIST.map((pd) => (
+                  <option key={pd} value={pd}>
+                    {pd}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           {addError && (
             <div role="alert" className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700">
               {addError}
@@ -782,7 +849,7 @@ export default function AdminRosterSection({
                 Master Daftar ID Relawan ({rosterStats.total})
               </div>
               <div className="text-[11px] text-slate-500">
-                Hanya terlihat oleh Admin. Klik tombol <b>Umum / Salimah</b> di tiap baris untuk menandai anggota klaster Salimah (rekening Yakesma Babel).
+                Hanya terlihat oleh Admin. Klik tombol <b>Umum / Salimah</b> di tiap baris untuk menandai anggota klaster Salimah sekaligus memilih <b>PW/PD Salimah</b>-nya.
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
@@ -808,7 +875,7 @@ export default function AdminRosterSection({
                   setRosterSearch(e.target.value);
                   setVisibleCount(30);
                 }}
-                placeholder="Cari kode ID (misal AAS01), nama, email, atau Salimah..."
+                placeholder="Cari kode ID (misal AAS01), nama, email, atau PD Salimah..."
                 className="w-full rounded-xl border border-slate-300 pl-8 pr-3 py-1.5 text-xs focus:outline-none focus:border-emerald-600"
               />
             </div>
@@ -851,7 +918,7 @@ export default function AdminRosterSection({
                 return (
                   <div
                     key={r.relawanId}
-                    className="px-4 py-2.5 flex items-center justify-between gap-2.5 hover:bg-slate-50/60"
+                    className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 hover:bg-slate-50/60"
                   >
                     <div className="min-w-0 flex items-center gap-2.5">
                       <span className="font-mono font-bold text-xs px-2 py-0.5 rounded-lg bg-slate-100 text-slate-900 border border-slate-200 shrink-0">
@@ -875,7 +942,22 @@ export default function AdminRosterSection({
                         )}
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      {isSalimah && (
+                        <select
+                          aria-label={`Salimah PD untuk ${r.relawanId}`}
+                          disabled={togglingId === r.relawanId}
+                          value={r.salimahPd || SALIMAH_PD_LIST[0]}
+                          onChange={(e) => handleChangeSalimahPd(r, e.target.value)}
+                          className="rounded-lg border border-fuchsia-300 bg-fuchsia-50 px-2 py-0.5 text-[10px] font-semibold text-fuchsia-800 focus:outline-none disabled:opacity-50"
+                        >
+                          {SALIMAH_PD_LIST.map((pd) => (
+                            <option key={pd} value={pd}>
+                              {pd}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                       <button
                         type="button"
                         disabled={togglingId === r.relawanId}

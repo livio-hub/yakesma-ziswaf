@@ -1,4 +1,5 @@
 import readXlsxFile from 'read-excel-file/browser';
+import { SALIMAH_PD_LIST } from './constants';
 
 export const RELAWAN_ID_REGEX = /^[A-Z0-9_-]{2,40}$/;
 
@@ -7,6 +8,20 @@ export function normalizeRelawanId(raw) {
     .trim()
     .toUpperCase()
     .replace(/\s+/g, '');
+}
+
+function matchSalimahPd(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  if (!s) return '';
+  const exact = SALIMAH_PD_LIST.find((pd) => pd.toLowerCase() === s);
+  if (exact) return exact;
+  // Match by trailing region name e.g. "Bangka Barat" -> "PD Bangka Barat", "Bangka Belitung" -> "PW Bangka Belitung"
+  const sorted = [...SALIMAH_PD_LIST].sort((a, b) => b.length - a.length);
+  for (const pd of sorted) {
+    const core = pd.replace(/^(PW|PD)\s+/i, '').toLowerCase();
+    if (s.includes(core)) return pd;
+  }
+  return '';
 }
 
 export function parseRowsToRelawanEntries(rows) {
@@ -22,6 +37,7 @@ export function parseRowsToRelawanEntries(rows) {
   let emailCol = -1;
   let roleCol = -1;
   let clusterCol = -1;
+  let salimahPdCol = -1;
 
   for (let i = 0; i < Math.min(10, rows.length); i++) {
     const row = rows[i] || [];
@@ -44,7 +60,8 @@ export function parseRowsToRelawanEntries(rows) {
       prodaCol = norm.findIndex((h) => h.includes('proda') || h.includes('wilayah') || h.includes('kab'));
       emailCol = norm.findIndex((h) => h.includes('email') || h.includes('gmail'));
       roleCol = norm.findIndex((h) => h === 'role' || h.includes('peran'));
-      clusterCol = norm.findIndex((h) => h.includes('klaster') || h.includes('cluster') || h.includes('salimah') || h.includes('komunitas'));
+      salimahPdCol = norm.findIndex((h) => h.includes('pd') || h.includes('salimah bangka'));
+      clusterCol = norm.findIndex((h) => h.includes('klaster') || h.includes('cluster') || h === 'salimah' || h.includes('komunitas'));
       break;
     }
   }
@@ -85,10 +102,14 @@ export function parseRowsToRelawanEntries(rows) {
       : rawRole.includes('operator') || rawRole.includes('keuangan')
       ? 'keuangan'
       : 'relawan';
+    const salimahPd = salimahPdCol >= 0 ? matchSalimahPd(row[salimahPdCol]) : '';
     const rawCluster = clusterCol >= 0 ? String(row[clusterCol] ?? '').trim().toLowerCase() : '';
-    const cluster = rawCluster.includes('salimah') || rawCluster === 'ya' || rawCluster === 'yes' ? 'Salimah' : 'Umum';
+    const cluster =
+      salimahPd || rawCluster.includes('salimah') || rawCluster === 'ya' || rawCluster === 'yes'
+        ? 'Salimah'
+        : 'Umum';
 
-    entries.push({ relawanId, label, proda, email, role, cluster });
+    entries.push({ relawanId, label, proda, email, role, cluster, salimahPd });
   }
 
   return { entries, duplicateCount, invalidCount };

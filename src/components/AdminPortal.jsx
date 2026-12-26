@@ -13,6 +13,7 @@ import {
   DEFAULT_AKAD_CATALOG,
   DEFAULT_BANK_ACCOUNTS,
   ROLE_META,
+  SALIMAH_PD_LIST,
   SEGMENTS,
   evaluateTarget,
   fmtDateTime,
@@ -217,6 +218,40 @@ export default function AdminPortal({
     return map;
   }, [users]);
 
+  const userSalimahPdByUid = useMemo(() => {
+    const map = new Map();
+    users.forEach((u) => {
+      if (u.cluster === 'Salimah' && u.salimahPd) {
+        map.set(u.uid, u.salimahPd);
+      }
+    });
+    return map;
+  }, [users]);
+
+  // Per Salimah Bangka Belitung/PD stats (from Salimah cluster relawan)
+  const salimahPdStats = useMemo(() => {
+    const list = SALIMAH_PD_LIST.map((pd) => {
+      const sum = scopedVerifiedDonations
+        .filter((d) => userSalimahPdByUid.get(d.amilUid) === pd)
+        .reduce((acc, d) => acc + (Number(d.totalAmount) || 0), 0);
+      return { pd, total: sum };
+    });
+    const totalAll = list.reduce((s, x) => s + x.total, 0);
+    const max = Math.max(...list.map((x) => x.total), 1);
+    return { list, totalAll, max };
+  }, [scopedVerifiedDonations, userSalimahPdByUid]);
+
+  const exportBySalimahPd = () => {
+    const rows = salimahPdStats.list.map((x) => [x.pd, x.total]);
+    rows.push(['TOTAL SALIMAH', salimahPdStats.totalAll]);
+    downloadCsvReport(
+      'laporan_panziswil_babel_per_salimah_pd.csv',
+      ['Salimah Bangka Belitung/PD', 'Total Terverifikasi SAH (Rp)'],
+      rows
+    );
+    showToast('Laporan Per Salimah Bangka Belitung/PD diunduh.');
+  };
+
   const exportByAccount = () => {
     const rows = accountStats.list.map((b) => [
       b.label,
@@ -271,6 +306,7 @@ export default function AdminPortal({
       d.amilId,
       d.amilName,
       userClusterByUid.get(d.amilUid) || 'Umum',
+      userSalimahPdByUid.get(d.amilUid) || '-',
       d.donorName,
       d.paymentMethod,
       d.destinationAccount,
@@ -289,6 +325,7 @@ export default function AdminPortal({
         'ID Relawan',
         'Relawan',
         'Klaster',
+        'Salimah PD',
         'Donatur',
         'Metode',
         'Rekening Tujuan',
@@ -322,11 +359,12 @@ export default function AdminPortal({
   const exportByAmil = () => {
     downloadCsvReport(
       'laporan_panziswil_babel_target_relawan.csv',
-      ['ID Relawan', 'Nama Relawan', 'Klaster', 'Proda', 'Jumlah Transaksi SAH', 'Perolehan (Rp)', 'Target (Rp)', 'Status Target', 'Keterangan'],
+      ['ID Relawan', 'Nama Relawan', 'Klaster', 'Salimah PD', 'Proda', 'Jumlah Transaksi SAH', 'Perolehan (Rp)', 'Target (Rp)', 'Status Target', 'Keterangan'],
       amilStats.map((a) => [
         a.user.amilId,
         a.user.name,
         a.user.cluster === 'Salimah' ? 'Salimah' : 'Umum',
+        a.user.cluster === 'Salimah' ? (a.user.salimahPd || '-') : '-',
         a.user.proda,
         a.txCount,
         a.achieved,
@@ -350,6 +388,7 @@ export default function AdminPortal({
         'ID Relawan',
         'Relawan',
         'Klaster',
+        'Salimah PD',
         'Donatur',
         'Kategori',
         'No WA',
@@ -368,6 +407,7 @@ export default function AdminPortal({
         d.amilId,
         d.amilName,
         userClusterByUid.get(d.amilUid) || 'Umum',
+        userSalimahPdByUid.get(d.amilUid) || '-',
         d.donorName,
         d.donorCategory,
         d.donorWa,
@@ -625,6 +665,43 @@ export default function AdminPortal({
             </div>
           </div>
         </div>
+
+        {/* Rekap Per Salimah Bangka Belitung/PD */}
+        <div className="bg-white border border-fuchsia-200 rounded-2xl p-4 space-y-3 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="font-bold text-sm text-slate-900">
+                Rekap Klaster Salimah Bangka Belitung/PD
+              </div>
+              <div className="text-[11px] text-slate-500">
+                Perolehan SAH relawan klaster Salimah per PW & 7 PD · Total Salimah: <b>{rp(salimahPdStats.totalAll)}</b>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={exportBySalimahPd}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-fuchsia-700 hover:underline"
+            >
+              <Download className="w-3.5 h-3.5" /> Unduh CSV Salimah PD
+            </button>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-x-6 gap-y-2.5">
+            {salimahPdStats.list.map((x) => (
+              <div key={x.pd}>
+                <div className="flex justify-between text-xs mb-1">
+                  <span className="font-medium text-slate-700">{x.pd}</span>
+                  <span className="font-bold tabular-nums text-slate-900">{rp(x.total)}</span>
+                </div>
+                <div className="h-2 rounded-full bg-fuchsia-50 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-fuchsia-600 transition-all"
+                    style={{ width: `${Math.round((x.total / salimahPdStats.max) * 100)}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
     );
   }
@@ -790,7 +867,7 @@ export default function AdminPortal({
                       )}
                       {u.cluster === 'Salimah' && (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-fuchsia-50 text-fuchsia-700 border border-fuchsia-200">
-                          Salimah
+                          Salimah{u.salimahPd ? ` · ${u.salimahPd}` : ''}
                         </span>
                       )}
                       {u.idStatus === 'pending_approval' && (
@@ -826,6 +903,7 @@ export default function AdminPortal({
                                 role: u.role,
                                 proda: u.proda,
                                 cluster: u.cluster === 'Salimah' ? 'Salimah' : 'Umum',
+                                salimahPd: u.salimahPd || SALIMAH_PD_LIST[0],
                                 amilId: u.amilId,
                                 active: u.active !== false,
                               },
@@ -896,21 +974,49 @@ export default function AdminPortal({
                           ))}
                         </select>
                       </div>
-                      <div className="sm:col-span-2">
+                      <div className={editingUser.form.cluster === 'Salimah' ? '' : 'sm:col-span-2'}>
                         <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                           Klaster Relawan
                         </label>
                         <select
                           value={editingUser.form.cluster || 'Umum'}
-                          onChange={(e) =>
-                            setEditingUser((p) => ({ ...p, form: { ...p.form, cluster: e.target.value } }))
-                          }
+                          onChange={(e) => {
+                            const nextC = e.target.value;
+                            setEditingUser((p) => ({
+                              ...p,
+                              form: {
+                                ...p.form,
+                                cluster: nextC,
+                                salimahPd: nextC === 'Salimah' ? (p.form.salimahPd || SALIMAH_PD_LIST[0]) : '',
+                              },
+                            }));
+                          }}
                           className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs"
                         >
                           <option value="Umum">Umum (Rekening BSI Yakesma 7087589506)</option>
                           <option value="Salimah">Salimah (Rekening BSI Yakesma Babel 7231422212)</option>
                         </select>
                       </div>
+                      {editingUser.form.cluster === 'Salimah' && (
+                        <div>
+                          <label className="block text-[11px] font-semibold text-fuchsia-700 mb-1">
+                            Salimah Bangka Belitung/PD
+                          </label>
+                          <select
+                            value={editingUser.form.salimahPd || SALIMAH_PD_LIST[0]}
+                            onChange={(e) =>
+                              setEditingUser((p) => ({ ...p, form: { ...p.form, salimahPd: e.target.value } }))
+                            }
+                            className="w-full rounded-lg border border-fuchsia-300 bg-fuchsia-50/40 px-2.5 py-2 text-xs font-medium"
+                          >
+                            {SALIMAH_PD_LIST.map((pd) => (
+                              <option key={pd} value={pd}>
+                                {pd}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <label className="inline-flex items-center gap-2 text-xs text-slate-700">
@@ -964,9 +1070,10 @@ export default function AdminPortal({
           <div className="grid sm:grid-cols-2 gap-2.5">
             {[
               ['Rekap Per Rekening (Total & Masing-Masing)', exportByAccount],
+              ['Rekap Per Salimah Bangka Belitung/PD', exportBySalimahPd],
               ['Per Segmen Akad', exportBySegment],
               ['Per 7 Kab/Kota + Prowil', exportByProda],
-              ['Evaluasi Target Relawan (incl. Klaster)', exportByAmil],
+              ['Evaluasi Target Relawan (incl. Klaster & PD)', exportByAmil],
               ['Seluruh Transaksi Lengkap', exportAllTransactions],
             ].map(([label, fn]) => (
               <button
