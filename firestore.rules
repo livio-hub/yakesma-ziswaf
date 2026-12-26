@@ -6,12 +6,17 @@ rules_version = '2';
 //   name: string (required, 1..120)
 //   email: string (required, immutable, lowercase, <= 180)
 //   role: string (required, enum ['relawan', 'keuangan', 'admin'])
-//   amilId: string (required, 1..40; non-admin create restricted to '^AMIL-PKP-[0-9]{3}$')
-//   proda: string (required, 1..60; non-admin create restricted to 'Pangkalpinang')
+//   amilId: string (required, 1..40)
+//   proda: string (required, 1..60)
 //   phone: string (optional, <= 30)
 //   active: bool (required)
 //   createdAt: string (required, immutable, <= 40)
 //   updatedAt: string (required, <= 40)
+// - Collection staff_invites (ID: lowercase Google email):
+//   email: string (required, == docId, lowercase, <= 180), name: string (1..120),
+//   role: string (enum ['relawan', 'keuangan', 'admin']), proda: string (1..60),
+//   amilId: string (1..40), active: bool (required), createdByUid: string (immutable),
+//   createdByName: string (1..120), createdAt: string (immutable), updatedAt: string (1..40)
 // - Collection app_settings (ID: 'main'):
 //   targetAmount: number (> 0), periodLabel: string (1..60), zakatFitrahPerJiwa: number (>= 0),
 //   nisabEmas: number (>= 0), prodaList: list (1..30), bankAccounts: list (<= 20),
@@ -37,16 +42,20 @@ rules_version = '2';
 //   matchedDonationId (<= 128, bidirectionally verified against verified donation on update), matchedRegNo (<= 40),
 //   uploadedByUid (immutable), uploadedByName (immutable, == user.name), uploadedAt (immutable)
 // - Collection audit_logs (ID: auto, append-only immutable):
-//   action (role-restricted enum), entityType (enum ['donation', 'bank_mutations', 'app_settings', 'user']),
+//   action (role-restricted enum), entityType (enum ['donation', 'bank_mutations', 'app_settings', 'user', 'staff_invites']),
 //   entityId (1..128, foreign donation ownership/existence verified), regNo (<= 40),
 //   actorUid (== request.auth.uid), actorName (== user.name), actorRole (== user.role),
 //   summary (1..400), createdAt (1..40)
 //
-// Access Matrix:
-// - users/{uid}: get: owner or admin; list: admin; create: owner (role 'relawan' with default proda/amilId, or 'admin' for bootstrap admin);
-//   update: active owner (only name, phone, updatedAt) or admin (uid/email/createdAt immutable); delete: never.
+// Access Matrix (Multi-Admin explicitly requested by user: Bootstrap Admin 'liviomayesta10@gmail.com' + Admin-promoted/invited admins):
+// - users/{uid}: get: owner or admin; list: admin;
+//   create: owner (bootstrap admin -> role 'admin'; OR verified invite in staff_invites/{email} -> exact invited role/proda/amilId;
+//   OR uninvited -> role 'relawan', proda 'Pangkalpinang', amilId '^AMIL-PKP-[0-9]{3}$');
+//   update: active owner (only name, phone, updatedAt) or admin (cannot alter uid/email/createdAt; bootstrap admin email cannot be demoted/deactivated by non-bootstrap admin);
+//   delete: never.
+// - staff_invites/{emailKey}: get: admin or verified email matching emailKey; list/create/update/delete: admin only.
 // - app_settings/main: get: authenticated; list: never; create/update: admin; delete: never.
-// - donors/{donorId}: get: operator/admin or active owner (safe null check on UID-prefixed ID);
+// - donors/{donorId}: get: operator/admin or active owner (null-safe on UID-prefixed ID);
 //   list: operator/admin or active ownerUid; create: active user (UID-prefixed ID, ownerUid == auth.uid, proda == userProda);
 //   update: active ownerUid or admin (ownerUid/proda/createdAt immutable); delete: admin.
 // - donations/{donationId}: get: operator/admin, active amilUid, or verified donorEmail match (null-safe);
@@ -56,7 +65,8 @@ rules_version = '2';
 //   or active amilUid/admin on rejected -> pending (revisionCount + 1, append-only history, clears verification fields); delete: never.
 // - bank_mutations/{mutationId}: get/list/create: operator/admin (uploadedByUid/Name verified);
 //   update: operator/admin (only matchedDonationId & matchedRegNo when unmatched, bidirectionally verified against verified donation); delete: admin.
-// - audit_logs/{logId}: get/list: operator/admin; create: active user with verified actorUid/actorName/actorRole/action/entityId; update/delete: never.
+// - audit_logs/{logId}: get/list: admin only (protects staff emails in UPDATE_USER/UPSERT_INVITE summaries);
+//   create: active user with verified actorUid/actorName/actorRole/action/entityId; update/delete: never.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -76,7 +86,7 @@ service cloud.firestore {
         && request.auth.token.email.size() > 0;
     }
 
-    function isAdmin() {
+    function isBootstrapAdmin() {
       return isVerifiedEmail() && request.auth.token.email.lower() == 'liviomayesta10@gmail.com';
     }
 
@@ -86,6 +96,14 @@ service cloud.firestore {
 
     function currentUserData() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (isVerifiedEmail()
+          && userDocExists()
+          && currentUserData().get('active', false) == true
+          && currentUserData().get('role', '') == 'admin');
     }
 
     function isActiveUser() {
@@ -98,6 +116,15 @@ service cloud.firestore {
 
     function currentUserProda() {
       return currentUserData().get('proda', '');
+    }
+
+    function hasActiveInvite(emailLower) {
+      return exists(/databases/$(database)/documents/staff_invites/$(emailLower))
+        && get(/databases/$(database)/documents/staff_invites/$(emailLower)).data.get('active', false) == true;
+    }
+
+    function inviteData(emailLower) {
+      return get(/databases/$(database)/documents/staff_invites/$(emailLower)).data;
     }
 
     function areImmutableFieldsUnchanged(fields) {
@@ -176,6 +203,24 @@ service cloud.firestore {
         && isStringBetween(data.proda, 1, 60)
         && isOptionalString(data, 'phone', 30)
         && data.active is bool
+        && isStringBetween(data.createdAt, 1, 40)
+        && isStringBetween(data.updatedAt, 1, 40);
+    }
+
+    function isValidStaffInvite(data, emailKey) {
+      return data.keys().hasAll(['email', 'name', 'role', 'proda', 'amilId', 'active', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'name', 'role', 'proda', 'amilId', 'active', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt'])
+        && isStringBetween(data.email, 3, 180)
+        && data.email == data.email.lower()
+        && data.email == emailKey
+        && data.email.matches('^[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]{2,}$')
+        && isStringBetween(data.name, 1, 120)
+        && data.role in ['relawan', 'keuangan', 'admin']
+        && isStringBetween(data.proda, 1, 60)
+        && isStringBetween(data.amilId, 1, 40)
+        && data.active is bool
+        && isStringBetween(data.createdByUid, 1, 128)
+        && isStringBetween(data.createdByName, 1, 120)
         && isStringBetween(data.createdAt, 1, 40)
         && isStringBetween(data.updatedAt, 1, 40);
     }
@@ -285,7 +330,7 @@ service cloud.firestore {
       return data.keys().hasAll(['action', 'entityType', 'entityId', 'actorUid', 'actorName', 'actorRole', 'summary', 'createdAt'])
         && data.keys().hasOnly(['action', 'entityType', 'entityId', 'regNo', 'actorUid', 'actorName', 'actorRole', 'summary', 'createdAt'])
         && isStringBetween(data.action, 1, 60)
-        && data.entityType in ['donation', 'bank_mutations', 'app_settings', 'user']
+        && data.entityType in ['donation', 'bank_mutations', 'app_settings', 'user', 'staff_invites']
         && isStringBetween(data.entityId, 1, 128)
         && isOptionalString(data, 'regNo', 40)
         && isStringBetween(data.actorUid, 1, 128)
@@ -304,21 +349,42 @@ service cloud.firestore {
         && request.resource.data.uid == uid
         && request.resource.data.email == request.auth.token.email.lower()
         && request.resource.data.active == true
-        && ((isAdmin() && request.resource.data.role == 'admin')
-          || (!isAdmin()
+        && ((isBootstrapAdmin() && request.resource.data.role == 'admin')
+          || (!isBootstrapAdmin()
+            && hasActiveInvite(request.auth.token.email.lower())
+            && request.resource.data.role == inviteData(request.auth.token.email.lower()).role
+            && request.resource.data.proda == inviteData(request.auth.token.email.lower()).proda
+            && request.resource.data.amilId == inviteData(request.auth.token.email.lower()).amilId)
+          || (!isBootstrapAdmin()
+            && !hasActiveInvite(request.auth.token.email.lower())
             && request.resource.data.role == 'relawan'
             && request.resource.data.proda == 'Pangkalpinang'
             && request.resource.data.amilId.matches('^AMIL-PKP-[0-9]{3}$')));
       allow update: if isValidUser(request.resource.data)
         && areImmutableFieldsUnchanged(['uid', 'email', 'createdAt'])
         && ((isAdmin()
-            && (request.resource.data.role in ['relawan', 'keuangan']
-              || (uid == request.auth.uid && request.resource.data.role == 'admin')))
+            && (resource.data.email != 'liviomayesta10@gmail.com'
+              || (isBootstrapAdmin() && request.resource.data.role == 'admin' && request.resource.data.active == true))
+            && (uid != request.auth.uid || (request.resource.data.role == 'admin' && request.resource.data.active == true)))
           || (isOwner(uid)
             && resource.data.active == true
             && areImmutableFieldsUnchanged(['role', 'proda', 'amilId', 'active'])
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'phone', 'updatedAt'])));
       allow delete: if false;
+    }
+
+    match /staff_invites/{emailKey} {
+      allow get: if isAdmin() || (isVerifiedEmail() && emailKey == request.auth.token.email.lower());
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && userDocExists()
+        && isValidStaffInvite(request.resource.data, emailKey)
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.createdByName == currentUserData().get('name', '');
+      allow update: if isAdmin()
+        && isValidStaffInvite(request.resource.data, emailKey)
+        && areImmutableFieldsUnchanged(['email', 'createdByUid', 'createdByName', 'createdAt']);
+      allow delete: if isAdmin();
     }
 
     match /app_settings/{settingId} {
@@ -381,7 +447,7 @@ service cloud.firestore {
         && request.resource.data.history[resource.data.history.size()].actor == currentUserData().get('name', '')
         && ((isOperator()
             && resource.data.status == 'pending'
-            && request.resource.data.verifiedByUid == request.auth.uid
+            && request.resource.data.get('verifiedByUid', '') == request.auth.uid
             && request.resource.data.get('verifiedByName', '') == currentUserData().get('name', '')
             && isStringBetween(request.resource.data.get('verifiedAt', ''), 1, 40)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -426,17 +492,17 @@ service cloud.firestore {
         ])
         && resource.data.get('matchedDonationId', '') == ''
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['matchedDonationId', 'matchedRegNo'])
-        && isStringBetween(request.resource.data.matchedDonationId, 1, 128)
-        && isStringBetween(request.resource.data.matchedRegNo, 1, 40)
-        && exists(/databases/$(database)/documents/donations/$(request.resource.data.matchedDonationId))
-        && get(/databases/$(database)/documents/donations/$(request.resource.data.matchedDonationId)).data.status == 'verified'
-        && get(/databases/$(database)/documents/donations/$(request.resource.data.matchedDonationId)).data.regNo == request.resource.data.matchedRegNo
-        && get(/databases/$(database)/documents/donations/$(request.resource.data.matchedDonationId)).data.get('matchedMutationId', '') == mutationId;
+        && isStringBetween(request.resource.data.get('matchedDonationId', ''), 1, 128)
+        && isStringBetween(request.resource.data.get('matchedRegNo', ''), 1, 40)
+        && exists(/databases/$(database)/documents/donations/$(request.resource.data.get('matchedDonationId', '')))
+        && get(/databases/$(database)/documents/donations/$(request.resource.data.get('matchedDonationId', ''))).data.status == 'verified'
+        && get(/databases/$(database)/documents/donations/$(request.resource.data.get('matchedDonationId', ''))).data.regNo == request.resource.data.get('matchedRegNo', '')
+        && get(/databases/$(database)/documents/donations/$(request.resource.data.get('matchedDonationId', ''))).data.get('matchedMutationId', '') == mutationId;
       allow delete: if isAdmin();
     }
 
     match /audit_logs/{logId} {
-      allow get, list: if isOperator();
+      allow get, list: if isAdmin();
       allow create: if isActiveUser()
         && userDocExists()
         && isValidAuditLog(request.resource.data)
@@ -446,25 +512,45 @@ service cloud.firestore {
             && request.resource.data.actorRole == 'admin'
             && request.resource.data.action in [
               'SUBMIT_DONATION', 'REVISE_DONATION', 'VERIFY_DONATION',
-              'REJECT_DONATION', 'IMPORT_CSV', 'UPDATE_SETTINGS', 'UPDATE_USER'
+              'REJECT_DONATION', 'IMPORT_CSV', 'UPDATE_SETTINGS',
+              'UPDATE_USER', 'UPSERT_INVITE', 'DELETE_INVITE'
             ])
           || (!isAdmin()
             && currentUserData().get('role', '') == 'keuangan'
             && request.resource.data.actorRole == 'keuangan'
-            && ((request.resource.data.action in ['SUBMIT_DONATION', 'REVISE_DONATION', 'VERIFY_DONATION', 'REJECT_DONATION']
+            && ((request.resource.data.action in ['SUBMIT_DONATION', 'REVISE_DONATION']
                 && request.resource.data.entityType == 'donation'
                 && exists(/databases/$(database)/documents/donations/$(request.resource.data.entityId))
+                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.amilUid == request.auth.uid
+                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.regNo == request.resource.data.get('regNo', ''))
+              || (request.resource.data.action == 'VERIFY_DONATION'
+                && request.resource.data.entityType == 'donation'
+                && exists(/databases/$(database)/documents/donations/$(request.resource.data.entityId))
+                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.status == 'verified'
+                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.get('verifiedByUid', '') == request.auth.uid
+                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.regNo == request.resource.data.get('regNo', ''))
+              || (request.resource.data.action == 'REJECT_DONATION'
+                && request.resource.data.entityType == 'donation'
+                && exists(/databases/$(database)/documents/donations/$(request.resource.data.entityId))
+                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.status == 'rejected'
+                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.get('verifiedByUid', '') == request.auth.uid
                 && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.regNo == request.resource.data.get('regNo', ''))
               || (request.resource.data.action == 'IMPORT_CSV'
                 && request.resource.data.entityType == 'bank_mutations')))
           || (!isAdmin()
             && currentUserData().get('role', '') == 'relawan'
             && request.resource.data.actorRole == 'relawan'
-            && request.resource.data.action in ['SUBMIT_DONATION', 'REVISE_DONATION']
-            && request.resource.data.entityType == 'donation'
-            && exists(/databases/$(database)/documents/donations/$(request.resource.data.entityId))
-            && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.amilUid == request.auth.uid
-            && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.regNo == request.resource.data.get('regNo', '')));
+            && ((request.resource.data.action == 'SUBMIT_DONATION'
+                && request.resource.data.entityType == 'donation'
+                && exists(/databases/$(database)/documents/donations/$(request.resource.data.entityId))
+                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.amilUid == request.auth.uid
+                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.regNo == request.resource.data.get('regNo', ''))
+              || (request.resource.data.action == 'REVISE_DONATION'
+                && request.resource.data.entityType == 'donation'
+                && exists(/databases/$(database)/documents/donations/$(request.resource.data.entityId))
+                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.amilUid == request.auth.uid
+                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.revisionCount >= 1
+                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.regNo == request.resource.data.get('regNo', '')))));
       allow update, delete: if false;
     }
 

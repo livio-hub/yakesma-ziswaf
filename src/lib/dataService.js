@@ -1,6 +1,7 @@
 import {
   addDoc,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   onSnapshot,
@@ -27,15 +28,35 @@ export async function ensureUserProfile(firebaseUser, prodaList) {
       return { id: snap.id, ...snap.data() };
     }
     const now = new Date().toISOString();
-    const isBootstrapAdmin =
-      (firebaseUser.email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
-    const defaultProda = isBootstrapAdmin ? 'Prowil' : 'Pangkalpinang';
+    const emailLower = (firebaseUser.email || '').toLowerCase().slice(0, 180);
+    const isBootstrapAdmin = emailLower === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+
+    let inviteData = null;
+    if (!isBootstrapAdmin && emailLower) {
+      try {
+        const inviteSnap = await getDoc(doc(db, 'staff_invites', emailLower));
+        if (inviteSnap.exists() && inviteSnap.data()?.active === true) {
+          inviteData = inviteSnap.data();
+        }
+      } catch {
+        // No invite found or not permitted; proceed with default relawan profile
+      }
+    }
+
+    const defaultProda = isBootstrapAdmin
+      ? 'Prowil'
+      : inviteData?.proda || 'Pangkalpinang';
     const profile = {
       uid: firebaseUser.uid,
-      name: (firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Pengguna').slice(0, 120),
-      email: (firebaseUser.email || '').toLowerCase().slice(0, 180),
-      role: isBootstrapAdmin ? 'admin' : 'relawan',
-      amilId: generateAmilId(defaultProda, prodaList),
+      name: (
+        inviteData?.name ||
+        firebaseUser.displayName ||
+        emailLower.split('@')[0] ||
+        'Pengguna'
+      ).slice(0, 120),
+      email: emailLower,
+      role: isBootstrapAdmin ? 'admin' : inviteData?.role || 'relawan',
+      amilId: inviteData?.amilId || generateAmilId(defaultProda, prodaList),
       proda: defaultProda,
       phone: '',
       active: true,
@@ -510,3 +531,89 @@ export async function updateOwnPhoneAndName(uid, { name, phone }) {
     handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
   }
 }
+
+export function subscribeStaffInvites(onData) {
+  return onSnapshot(
+    collection(db, 'staff_invites'),
+    (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      list.sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+      onData(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'staff_invites')
+  );
+}
+
+export async function upsertStaffInvite(input, existingUsers, actor, prodaList) {
+  const emailLower = String(input.email || '').trim().toLowerCase().slice(0, 180);
+  if (!emailLower || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLower)) {
+    throw new Error('Masukkan alamat email Google yang valid.');
+  }
+  const now = new Date().toISOString();
+  const proda = input.proda || 'Prowil';
+  const amilId = (input.amilId || '').trim().slice(0, 40) || generateAmilId(proda, prodaList);
+  const name = (input.name || emailLower.split('@')[0]).trim().slice(0, 120);
+  const role = input.role || 'keuangan';
+
+  // If this email already has a user document, update it directly too
+  const existingUser = (existingUsers || []).find(
+    (u) => String(u.email || '').toLowerCase() === emailLower
+  );
+  if (existingUser) {
+    await updateUserByAdmin(
+      existingUser,
+      { name, role, proda, amilId, active: true },
+      actor
+    );
+    return { mode: 'updated_existing', email: emailLower, role };
+  }
+
+  const ref = doc(db, 'staff_invites', emailLower);
+  try {
+    const existingInvite = await getDoc(ref);
+    const createdAt = existingInvite.exists() ? existingInvite.data().createdAt || now : now;
+    const createdByUid = existingInvite.exists() ? existingInvite.data().createdByUid || actor.uid : actor.uid;
+    const createdByName = existingInvite.exists() ? existingInvite.data().createdByName || actor.name : actor.name;
+
+    await setDoc(ref, {
+      email: emailLower,
+      name,
+      role,
+      proda,
+      amilId,
+      active: true,
+      createdByUid,
+      createdByName,
+      createdAt,
+      updatedAt: now,
+    });
+
+    await writeAuditLog({
+      action: 'UPSERT_INVITE',
+      entityType: 'staff_invites',
+      entityId: emailLower,
+      actor,
+      summary: `Pra-registrasi ${emailLower} (${name}) sebagai ${role} · Proda ${proda}`,
+    });
+    return { mode: 'invited', email: emailLower, role };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `staff_invites/${emailLower}`);
+  }
+}
+
+export async function deleteStaffInvite(invite, actor) {
+  const emailKey = String(invite.email || invite.id).toLowerCase();
+  try {
+    await deleteDoc(doc(db, 'staff_invites', emailKey));
+    await writeAuditLog({
+      action: 'DELETE_INVITE',
+      entityType: 'staff_invites',
+      entityId: emailKey,
+      actor,
+      summary: `Hapus pra-registrasi ${emailKey} (${invite.role})`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `staff_invites/${emailKey}`);
+  }
+}
+

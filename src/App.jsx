@@ -27,6 +27,7 @@ import {
   subscribeDonors,
   subscribePersonalDonorDonations,
   subscribeSettings,
+  subscribeStaffInvites,
   subscribeUserProfile,
 } from './lib/dataService';
 import PublicLanding from './components/PublicLanding';
@@ -65,6 +66,7 @@ export default function App() {
   const [profile, setProfile] = useState(null);
   const [settings, setSettings] = useState(DEFAULT_APP_SETTINGS);
   const [users, setUsers] = useState([]);
+  const [staffInvites, setStaffInvites] = useState([]);
   const [donors, setDonors] = useState([]);
   const [donations, setDonations] = useState([]);
   const [personalDonorDonations, setPersonalDonorDonations] = useState([]);
@@ -102,6 +104,7 @@ export default function App() {
       if (!user) {
         setProfile(null);
         setUsers([]);
+        setStaffInvites([]);
         setDonors([]);
         setDonations([]);
         setPersonalDonorDonations([]);
@@ -149,10 +152,11 @@ export default function App() {
 
       if (profile.role === 'keuangan' || profile.role === 'admin') {
         unsubs.push(subscribeBankMutations(setDbMutations));
-        unsubs.push(subscribeAuditLogs(setAuditLogs));
       }
       if (profile.role === 'admin') {
         unsubs.push(subscribeAllUsers(setUsers));
+        unsubs.push(subscribeStaffInvites(setStaffInvites));
+        unsubs.push(subscribeAuditLogs(setAuditLogs));
       }
     } catch (err) {
       setAppError(err.message || 'Gagal menyinkronkan data.');
@@ -447,6 +451,7 @@ export default function App() {
               profile={profile}
               settings={settings}
               users={users}
+              staffInvites={staffInvites}
               donors={donors}
               donations={donations}
               dbMutations={dbMutations}

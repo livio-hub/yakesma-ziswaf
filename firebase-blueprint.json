@@ -127,12 +127,34 @@
         "createdAt": { "type": "string", "maxLength": 40 }
       },
       "required": ["action", "entityType", "entityId", "actorUid", "actorName", "actorRole", "summary", "createdAt"]
+    },
+    "StaffInvite": {
+      "title": "Staff Invite",
+      "description": "Pra-registrasi manual pengguna (Admin, Operator Keuangan, atau Relawan Amil) oleh Admin berdasarkan email Google sebelum login pertama.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 180 },
+        "name": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["relawan", "keuangan", "admin"] },
+        "proda": { "type": "string", "maxLength": 60 },
+        "amilId": { "type": "string", "maxLength": 40 },
+        "active": { "type": "boolean" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["email", "name", "role", "proda", "amilId", "active", "createdByUid", "createdByName", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{uid}": {
       "schema": "UserProfile",
       "description": "Profil pengguna, peran (relawan/keuangan/admin), ID Amil, dan wilayah Proda."
+    },
+    "/staff_invites/{emailKey}": {
+      "schema": "StaffInvite",
+      "description": "Pra-registrasi manual pengguna oleh Admin agar saat login Google langsung memperoleh peran & wilayah Proda yang ditetapkan."
     },
     "/app_settings/{settingId}": {
       "schema": "AppSettings",
