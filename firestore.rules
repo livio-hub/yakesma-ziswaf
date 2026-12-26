@@ -4,11 +4,20 @@ rules_version = '2';
 // - Collection users (ID: Firebase Auth UID):
 //   uid: string (required, immutable, == docId, <= 128), name: string (1..120), email: string (immutable, lowercase, <= 180),
 //   role: string (enum ['relawan', 'keuangan', 'admin']), amilId: string (1..40), proda: string (1..60),
-//   phone: string (optional, <= 30), active: bool (required), createdAt: string (immutable, <= 40), updatedAt: string (<= 40)
+//   phone: string (optional, <= 30), active: bool (required),
+//   idStatus: optional enum ['verified', 'pending_approval', 'unclaimed'] (legacy docs default 'verified'),
+//   requestedAmilId: optional string (<= 40), requestedProda: optional string (<= 60),
+//   requestNote: optional string (<= 200), requestedAt: optional string (<= 40),
+//   createdAt: string (immutable, <= 40), updatedAt: string (<= 40)
 // - Collection staff_invites (ID: lowercase Google email):
 //   email: string (== docId, lowercase, <= 180), name: string (1..120), role: enum, proda: string (1..60),
 //   amilId: string (1..40), active: bool, createdByUid: string (immutable), createdByName: string (1..120),
-//   createdAt: string (immutable), updatedAt: string (1..40)
+//   createdAt: string (immutable), updatedAt: string (<= 40)
+// - Collection relawan_roster (ID: uppercase relawan ID e.g. AAS01, Admin-only — never readable by relawan):
+//   relawanId: string (== docId, uppercase ^[A-Z0-9_-]{2,40}$), label: string (<= 120), proda: string (<= 60),
+//   status: enum ['available', 'linked'], linkedUid: string (<= 128), linkedEmail: string (lowercase, <= 180),
+//   linkedName: string (<= 120), source: enum ['excel_seed', 'excel_import', 'manual', 'approval'],
+//   createdAt: string (immutable, <= 40), updatedAt: string (<= 40)
 // - Collection app_settings (ID: 'main'):
 //   targetAmount: number (> 0), periodLabel: string (1..60), zakatFitrahPerJiwa: number (>= 0),
 //   nisabEmas: number (>= 0), prodaList: list (1..30), bankAccounts: list (<= 20),
@@ -39,28 +48,29 @@ rules_version = '2';
 //   matchedDonationId (<= 128, bidirectionally verified against verified donation on update), matchedRegNo (<= 40),
 //   uploadedByUid (immutable), uploadedByName (immutable, == user.name), uploadedAt (immutable)
 // - Collection audit_logs (ID: auto, append-only immutable):
-//   action (role-restricted enum), entityType (enum ['donation', 'donation_proofs', 'bank_mutations', 'app_settings', 'user', 'staff_invites']),
+//   action (role-restricted enum), entityType (enum ['donation', 'donation_proofs', 'bank_mutations', 'app_settings', 'user', 'staff_invites', 'relawan_roster']),
 //   entityId (1..128, foreign donation ownership/existence verified), regNo (<= 40),
 //   actorUid (== request.auth.uid), actorName (== user.name), actorRole (== user.role),
 //   summary (1..400), createdAt (1..40)
 //
 // Access Matrix (Multi-Admin explicitly requested by user: Bootstrap Admin 'liviomayesta10@gmail.com' + Admin-promoted/invited admins):
-// - users/{uid}: get: owner or admin; list: admin; create: owner (bootstrap admin / staff_invites match / uninvited default relawan);
-//   update: active owner (only name, phone, updatedAt) or admin (bootstrap admin protected); delete: never.
+// - users/{uid}: get: owner or admin; list: admin; create: owner (bootstrap admin / staff_invites -> verified; uninvited -> unclaimed relawan);
+//   update: active owner (name/phone/updatedAt if verified; or manual ID request -> pending_approval if unclaimed/pending_approval) or admin (bootstrap admin protected); delete: never.
 // - staff_invites/{emailKey}: get: admin or verified email matching emailKey; list/create/update/delete: admin only.
+// - relawan_roster/{relawanId}: get/list/create/update: admin only; delete: admin only when status == 'available'.
 // - app_settings/main: get: authenticated; list: never; create/update: admin (updatedBy verified); delete: never.
-// - donors/{donorId}: get: operator/admin or active owner (null-safe on UID-prefixed ID);
-//   list: operator/admin or active ownerUid; create/update: owner or admin; delete: admin.
-// - donations/{donationId}: get/list: operator/admin, active amilUid, or verified donorEmail match;
-//   create: active user (attribution/proda/items/sum verified, status pending);
-//   update: operator/admin on pending -> verified/rejected (verified locks doc), or amilUid/admin on rejected -> pending; delete: never.
-// - donation_proofs/{donationId}: get: operator/admin, active amilUid, or verified donorEmail (null-safe via parent donation);
+// - donors/{donorId}: get: operator/admin or verified active owner (null-safe on UID-prefixed ID);
+//   list: operator/admin or verified active ownerUid; create/update: verified owner or admin; delete: admin.
+// - donations/{donationId}: get/list: operator/admin, verified active amilUid, or verified donorEmail match;
+//   create: verified active user (attribution/proda/items/sum verified, status pending);
+//   update: operator/admin on pending -> verified/rejected (verified locks doc), or verified amilUid/admin on rejected -> pending; delete: never.
+// - donation_proofs/{donationId}: get: operator/admin, verified active amilUid, or verified donorEmail (null-safe via parent donation);
 //   list: admin only (for annual full backup & archive cleanup);
-//   create: active owner relawan for own pending donation;
-//   update: owner relawan or admin only while parent donation is pending or rejected (locked once verified);
+//   create: verified active owner relawan for own pending donation;
+//   update: verified owner relawan or admin only while parent donation is pending or rejected (locked once verified);
 //   delete: admin only, and ONLY when parent donation status == 'verified' (annual archive photo pruning).
 // - bank_mutations/{mutationId}: get/list/create/update: operator/admin (bidirectional verification); delete: admin.
-// - audit_logs/{logId}: get/list: admin only; create: active user with verified actor/role/action/entity; update/delete: never.
+// - audit_logs/{logId}: get/list: admin only; create: verified active user with verified actor/role/action/entity; update/delete: never.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -104,8 +114,13 @@ service cloud.firestore {
       return isAdmin() || (userDocExists() && currentUserData().get('active', false) == true);
     }
 
+    function isVerifiedUser() {
+      return isAdmin()
+        || (isActiveUser() && currentUserData().get('idStatus', 'verified') == 'verified');
+    }
+
     function isOperator() {
-      return isAdmin() || (isActiveUser() && currentUserData().get('role', '') == 'keuangan');
+      return isAdmin() || (isVerifiedUser() && currentUserData().get('role', '') == 'keuangan');
     }
 
     function currentUserProda() {
@@ -195,7 +210,11 @@ service cloud.firestore {
 
     function isValidUser(data) {
       return data.keys().hasAll(['uid', 'name', 'email', 'role', 'amilId', 'proda', 'active', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'name', 'email', 'role', 'amilId', 'proda', 'phone', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'name', 'email', 'role', 'amilId', 'proda', 'phone', 'active',
+          'idStatus', 'requestedAmilId', 'requestedProda', 'requestNote', 'requestedAt',
+          'createdAt', 'updatedAt'
+        ])
         && isStringBetween(data.uid, 1, 128)
         && isStringBetween(data.name, 1, 120)
         && isStringBetween(data.email, 3, 180)
@@ -205,6 +224,29 @@ service cloud.firestore {
         && isStringBetween(data.proda, 1, 60)
         && isOptionalString(data, 'phone', 30)
         && data.active is bool
+        && (!('idStatus' in data) || data.idStatus in ['verified', 'pending_approval', 'unclaimed'])
+        && (!('requestedAmilId' in data) || (data.requestedAmilId is string && data.requestedAmilId.size() <= 40 && data.requestedAmilId.matches('^$|^[A-Z0-9_-]{2,40}$')))
+        && isOptionalString(data, 'requestedProda', 60)
+        && isOptionalString(data, 'requestNote', 200)
+        && isOptionalString(data, 'requestedAt', 40)
+        && isStringBetween(data.createdAt, 1, 40)
+        && isStringBetween(data.updatedAt, 1, 40);
+    }
+
+    function isValidRelawanRoster(data, docId) {
+      return data.keys().hasAll(['relawanId', 'label', 'proda', 'status', 'linkedUid', 'linkedEmail', 'linkedName', 'source', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['relawanId', 'label', 'proda', 'status', 'linkedUid', 'linkedEmail', 'linkedName', 'source', 'createdAt', 'updatedAt'])
+        && docId.matches('^[A-Z0-9_-]{2,40}$')
+        && data.relawanId == docId
+        && data.label is string && data.label.size() <= 120
+        && data.proda is string && data.proda.size() <= 60
+        && data.status in ['available', 'linked']
+        && data.linkedUid is string && data.linkedUid.size() <= 128
+        && data.linkedEmail is string && data.linkedEmail.size() <= 180 && data.linkedEmail == data.linkedEmail.lower()
+        && data.linkedName is string && data.linkedName.size() <= 120
+        && ((data.status == 'available' && data.linkedUid == '' && data.linkedEmail == '' && data.linkedName == '')
+          || (data.status == 'linked' && data.linkedEmail.size() > 0))
+        && data.source in ['excel_seed', 'excel_import', 'manual', 'approval']
         && isStringBetween(data.createdAt, 1, 40)
         && isStringBetween(data.updatedAt, 1, 40);
     }
@@ -348,7 +390,7 @@ service cloud.firestore {
       return data.keys().hasAll(['action', 'entityType', 'entityId', 'actorUid', 'actorName', 'actorRole', 'summary', 'createdAt'])
         && data.keys().hasOnly(['action', 'entityType', 'entityId', 'regNo', 'actorUid', 'actorName', 'actorRole', 'summary', 'createdAt'])
         && isStringBetween(data.action, 1, 60)
-        && data.entityType in ['donation', 'donation_proofs', 'bank_mutations', 'app_settings', 'user', 'staff_invites']
+        && data.entityType in ['donation', 'donation_proofs', 'bank_mutations', 'app_settings', 'user', 'staff_invites', 'relawan_roster']
         && isStringBetween(data.entityId, 1, 128)
         && isOptionalString(data, 'regNo', 40)
         && isStringBetween(data.actorUid, 1, 128)
@@ -367,27 +409,45 @@ service cloud.firestore {
         && request.resource.data.uid == uid
         && request.resource.data.email == request.auth.token.email.lower()
         && request.resource.data.active == true
-        && ((isBootstrapAdmin() && request.resource.data.role == 'admin')
+        && ((isBootstrapAdmin()
+            && request.resource.data.role == 'admin'
+            && request.resource.data.get('idStatus', 'verified') == 'verified')
           || (!isBootstrapAdmin()
             && hasActiveInvite(request.auth.token.email.lower())
             && request.resource.data.role == inviteData(request.auth.token.email.lower()).role
             && request.resource.data.proda == inviteData(request.auth.token.email.lower()).proda
-            && request.resource.data.amilId == inviteData(request.auth.token.email.lower()).amilId)
+            && request.resource.data.amilId == inviteData(request.auth.token.email.lower()).amilId
+            && request.resource.data.get('idStatus', 'verified') == 'verified')
           || (!isBootstrapAdmin()
             && !hasActiveInvite(request.auth.token.email.lower())
             && request.resource.data.role == 'relawan'
             && request.resource.data.proda == 'Pangkalpinang'
-            && request.resource.data.amilId.matches('^AMIL-PKP-[0-9]{3}$')));
+            && request.resource.data.amilId.matches('^AMIL-PKP-[0-9]{3}$')
+            && request.resource.data.idStatus == 'unclaimed'
+            && request.resource.data.get('requestedAmilId', '') == ''
+            && request.resource.data.get('requestedProda', '') == ''
+            && request.resource.data.get('requestNote', '') == ''
+            && request.resource.data.get('requestedAt', '') == ''));
       allow update: if isValidUser(request.resource.data)
         && areImmutableFieldsUnchanged(['uid', 'email', 'createdAt'])
         && ((isAdmin()
             && (resource.data.email != 'liviomayesta10@gmail.com'
-              || (isBootstrapAdmin() && request.resource.data.role == 'admin' && request.resource.data.active == true))
-            && (uid != request.auth.uid || (request.resource.data.role == 'admin' && request.resource.data.active == true)))
+              || (isBootstrapAdmin() && request.resource.data.role == 'admin' && request.resource.data.active == true && request.resource.data.get('idStatus', 'verified') == 'verified'))
+            && (uid != request.auth.uid || (request.resource.data.role == 'admin' && request.resource.data.active == true && request.resource.data.get('idStatus', 'verified') == 'verified')))
           || (isOwner(uid)
             && resource.data.active == true
+            && areImmutableFieldsUnchanged(['role', 'proda', 'amilId', 'active', 'idStatus', 'requestedAmilId', 'requestedProda', 'requestNote', 'requestedAt'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'phone', 'updatedAt']))
+          || (isOwner(uid)
+            && resource.data.active == true
+            && resource.data.get('idStatus', 'verified') in ['unclaimed', 'pending_approval']
+            && request.resource.data.idStatus == 'pending_approval'
             && areImmutableFieldsUnchanged(['role', 'proda', 'amilId', 'active'])
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'phone', 'updatedAt'])));
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'name', 'phone', 'idStatus', 'requestedAmilId', 'requestedProda', 'requestNote', 'requestedAt', 'updatedAt'
+            ])
+            && isStringBetween(request.resource.data.get('requestedProda', ''), 1, 60)
+            && isStringBetween(request.resource.data.get('requestedAt', ''), 1, 40)));
       allow delete: if false;
     }
 
@@ -405,6 +465,16 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    match /relawan_roster/{relawanId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidRelawanRoster(request.resource.data, relawanId);
+      allow update: if isAdmin()
+        && isValidRelawanRoster(request.resource.data, relawanId)
+        && areImmutableFieldsUnchanged(['relawanId', 'createdAt']);
+      allow delete: if isAdmin() && resource.data.status == 'available';
+    }
+
     match /app_settings/{settingId} {
       allow get: if isAuthenticated() && settingId == 'main';
       allow list: if false;
@@ -418,17 +488,17 @@ service cloud.firestore {
 
     match /donors/{donorId} {
       allow get: if isOperator()
-        || (isActiveUser()
+        || (isVerifiedUser()
           && ((resource == null && hasOwnUidPrefix(donorId))
             || (resource != null && resource.data.ownerUid == request.auth.uid)));
-      allow list: if isOperator() || (isActiveUser() && resource.data.ownerUid == request.auth.uid);
-      allow create: if isActiveUser()
+      allow list: if isOperator() || (isVerifiedUser() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isVerifiedUser()
         && userDocExists()
         && isValidDonor(request.resource.data)
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.proda == currentUserProda()
         && (isAdmin() || hasOwnUidPrefix(donorId));
-      allow update: if isActiveUser()
+      allow update: if isVerifiedUser()
         && isValidDonor(request.resource.data)
         && areImmutableFieldsUnchanged(['ownerUid', 'proda', 'createdAt'])
         && (isAdmin() || resource.data.ownerUid == request.auth.uid);
@@ -437,12 +507,12 @@ service cloud.firestore {
 
     match /donations/{donationId} {
       allow get: if isOperator()
-        || (isActiveUser() && resource != null && resource.data.amilUid == request.auth.uid)
+        || (isVerifiedUser() && resource != null && resource.data.amilUid == request.auth.uid)
         || (isVerifiedEmail() && resource != null && resource.data.get('donorEmail', '') == request.auth.token.email.lower());
       allow list: if isOperator()
-        || (isActiveUser() && resource.data.amilUid == request.auth.uid)
+        || (isVerifiedUser() && resource.data.amilUid == request.auth.uid)
         || (isVerifiedEmail() && resource.data.donorEmail == request.auth.token.email.lower());
-      allow create: if isActiveUser()
+      allow create: if isVerifiedUser()
         && userDocExists()
         && isValidDonation(request.resource.data)
         && request.resource.data.amilUid == request.auth.uid
@@ -486,7 +556,7 @@ service cloud.firestore {
                 && request.resource.data.get('rejectionReason', '').size() > 0
                 && request.resource.data.get('bszNumber', '') == ''
                 && request.resource.data.get('matchedMutationId', '') == '')))
-          || (isActiveUser()
+          || (isVerifiedUser()
             && (resource.data.amilUid == request.auth.uid || isAdmin())
             && resource.data.status == 'rejected'
             && request.resource.data.status == 'pending'
@@ -503,10 +573,10 @@ service cloud.firestore {
     match /donation_proofs/{donationId} {
       allow get: if isOperator()
         || (parentDonationExists(donationId)
-          && ((isActiveUser() && parentDonationData(donationId).amilUid == request.auth.uid)
+          && ((isVerifiedUser() && parentDonationData(donationId).amilUid == request.auth.uid)
             || (isVerifiedEmail() && parentDonationData(donationId).get('donorEmail', '') == request.auth.token.email.lower())));
       allow list: if isAdmin();
-      allow create: if isActiveUser()
+      allow create: if isVerifiedUser()
         && userDocExists()
         && isValidDonationProof(request.resource.data, donationId)
         && parentDonationExists(donationId)
@@ -518,7 +588,7 @@ service cloud.firestore {
           || (parentDonationData(donationId).status == 'rejected'
             && getAfter(/databases/$(database)/documents/donations/$(donationId)).data.status == 'pending'
             && request.resource.data.donorEmail == getAfter(/databases/$(database)/documents/donations/$(donationId)).data.donorEmail));
-      allow update: if isActiveUser()
+      allow update: if isVerifiedUser()
         && isValidDonationProof(request.resource.data, donationId)
         && areImmutableFieldsUnchanged(['donationId', 'amilUid', 'createdAt'])
         && parentDonationExists(donationId)
@@ -559,7 +629,7 @@ service cloud.firestore {
 
     match /audit_logs/{logId} {
       allow get, list: if isAdmin();
-      allow create: if isActiveUser()
+      allow create: if isVerifiedUser()
         && userDocExists()
         && isValidAuditLog(request.resource.data)
         && request.resource.data.actorUid == request.auth.uid
@@ -569,7 +639,9 @@ service cloud.firestore {
             && request.resource.data.action in [
               'SUBMIT_DONATION', 'REVISE_DONATION', 'VERIFY_DONATION',
               'REJECT_DONATION', 'IMPORT_CSV', 'UPDATE_SETTINGS',
-              'UPDATE_USER', 'UPSERT_INVITE', 'DELETE_INVITE', 'PRUNE_PROOFS'
+              'UPDATE_USER', 'UPSERT_INVITE', 'DELETE_INVITE', 'PRUNE_PROOFS',
+              'SEED_RELAWAN_ROSTER', 'IMPORT_RELAWAN_ROSTER', 'UPSERT_RELAWAN_ROSTER',
+              'DELETE_RELAWAN_ROSTER', 'APPROVE_RELAWAN_ID', 'REJECT_RELAWAN_ID'
             ])
           || (!isAdmin()
             && currentUserData().get('role', '') == 'keuangan'

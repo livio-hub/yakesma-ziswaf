@@ -6,7 +6,6 @@ import {
   Save,
   Shield,
   Trash2,
-  UserPlus,
 } from 'lucide-react';
 import {
   BOOTSTRAP_ADMIN_EMAIL,
@@ -22,9 +21,9 @@ import {
   deleteStaffInvite,
   saveAppSettings,
   updateUserByAdmin,
-  upsertStaffInvite,
 } from '../lib/dataService';
 import BackupPanel from './BackupPanel';
+import AdminRosterSection from './AdminRosterSection';
 
 export default function AdminPortal({
   activeTab,
@@ -32,6 +31,7 @@ export default function AdminPortal({
   settings,
   users,
   staffInvites = [],
+  relawanRoster = [],
   donors,
   donations,
   dbMutations,
@@ -41,17 +41,6 @@ export default function AdminPortal({
   const [targetFilter, setTargetFilter] = useState('Semua');
   const [editingUser, setEditingUser] = useState(null);
   const [savingUser, setSavingUser] = useState(false);
-
-  // Manual Add User / Invite state
-  const [inviteForm, setInviteForm] = useState({
-    email: '',
-    name: '',
-    role: 'keuangan',
-    proda: 'Prowil',
-    amilId: '',
-  });
-  const [savingInvite, setSavingInvite] = useState(false);
-  const [inviteError, setInviteError] = useState('');
 
   // Master data state
   const [draft, setDraft] = useState(() => ({ ...settings }));
@@ -388,29 +377,6 @@ export default function AdminPortal({
       (inv) => !registeredEmails.has(String(inv.email || '').toLowerCase())
     );
 
-    const handleAddStaff = async (e) => {
-      e.preventDefault();
-      setInviteError('');
-      if (!inviteForm.email.trim()) {
-        setInviteError('Email Google wajib diisi.');
-        return;
-      }
-      setSavingInvite(true);
-      try {
-        const res = await upsertStaffInvite(inviteForm, users, profile, settings.prodaList);
-        showToast(
-          res.mode === 'updated_existing'
-            ? `Akun ${res.email} sudah terdaftar dan langsung diperbarui menjadi ${ROLE_META[res.role]?.label || res.role}.`
-            : `Berhasil mendaftarkan ${res.email} sebagai ${ROLE_META[res.role]?.label || res.role}. Saat login Google, peran langsung aktif otomatis.`
-        );
-        setInviteForm({ email: '', name: '', role: 'keuangan', proda: 'Prowil', amilId: '' });
-      } catch (err) {
-        setInviteError(err.message || 'Gagal menambahkan pengguna.');
-      } finally {
-        setSavingInvite(false);
-      }
-    };
-
     const handleDeleteInvite = async (inv) => {
       try {
         await deleteStaffInvite(inv, profile);
@@ -422,119 +388,20 @@ export default function AdminPortal({
 
     return (
       <div className="space-y-4">
-        {/* Manual Add Operator / Admin / Relawan Form */}
-        <form
-          onSubmit={handleAddStaff}
-          className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-xs"
-        >
-          <div className="flex items-start gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 grid place-items-center shrink-0">
-              <UserPlus className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="font-bold text-sm text-slate-900">
-                Tambah Admin / Operator / Relawan Secara Manual
-              </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Daftarkan email Google mereka lebih dulu. Saat mereka klik <b>Masuk dengan Google</b>, peran & wilayah Proda langsung aktif otomatis.
-              </p>
-            </div>
-          </div>
-
-          <div className="grid sm:grid-cols-2 gap-2.5">
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                Email Google <span className="text-rose-500">*</span>
-              </label>
-              <input
-                type="email"
-                required
-                value={inviteForm.email}
-                onChange={(e) => setInviteForm((p) => ({ ...p, email: e.target.value }))}
-                placeholder="contoh: operator.babel@gmail.com"
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:border-emerald-600"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                Nama Lengkap
-              </label>
-              <input
-                type="text"
-                value={inviteForm.name}
-                onChange={(e) => setInviteForm((p) => ({ ...p, name: e.target.value }))}
-                placeholder="Nama staf / relawan"
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:border-emerald-600"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                Peran <span className="text-rose-500">*</span>
-              </label>
-              <select
-                value={inviteForm.role}
-                onChange={(e) => setInviteForm((p) => ({ ...p, role: e.target.value }))}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:outline-none focus:border-emerald-600"
-              >
-                <option value="keuangan">Operator Keuangan</option>
-                <option value="admin">Admin / Pimpinan</option>
-                <option value="relawan">Relawan Amil</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                Wilayah Tugas (Proda)
-              </label>
-              <select
-                value={inviteForm.proda}
-                onChange={(e) => setInviteForm((p) => ({ ...p, proda: e.target.value }))}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:outline-none focus:border-emerald-600"
-              >
-                {(settings.prodaList || []).map((p) => (
-                  <option key={p.name} value={p.name}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="grid sm:grid-cols-[1fr_auto] gap-2.5 items-end">
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                ID Amil (opsional — kosongkan untuk dibuat otomatis)
-              </label>
-              <input
-                type="text"
-                value={inviteForm.amilId}
-                onChange={(e) => setInviteForm((p) => ({ ...p, amilId: e.target.value }))}
-                placeholder="Contoh: AMIL-PKP-001"
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono focus:outline-none focus:border-emerald-600"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={savingInvite}
-              className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
-            >
-              <Plus className="w-4 h-4" />
-              {savingInvite ? 'Menyimpan...' : 'Tambahkan Pengguna'}
-            </button>
-          </div>
-
-          {inviteError && (
-            <div role="alert" className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700">
-              {inviteError}
-            </div>
-          )}
-        </form>
+        <AdminRosterSection
+          profile={profile}
+          settings={settings}
+          users={users}
+          relawanRoster={relawanRoster}
+          showToast={showToast}
+        />
 
         {/* Pending Pre-Registered Invites */}
         {pendingInvites.length > 0 && (
           <div className="bg-white border border-amber-200 rounded-2xl overflow-hidden shadow-xs">
             <div className="px-4 py-3 bg-amber-50 border-b border-amber-200 flex items-center justify-between gap-2">
               <div className="font-bold text-xs text-amber-900">
-                Menunggu Login Pertama ({pendingInvites.length})
+                Pra-registrasi Email Menunggu Login Pertama ({pendingInvites.length})
               </div>
               <span className="text-[11px] text-amber-700">Otomatis aktif saat login Google</span>
             </div>
@@ -572,7 +439,7 @@ export default function AdminPortal({
         <div className="rounded-2xl bg-indigo-50 border border-indigo-200 p-3.5 text-xs text-indigo-800 flex items-start gap-2">
           <Shield className="w-4 h-4 shrink-0 mt-0.5" />
           <span>
-            Pengguna yang login Google <b>tanpa didaftarkan dulu</b> otomatis masuk sebagai <b>Relawan Amil</b> dan muncul di daftar aktif di bawah ini (bisa Anda ubah perannya kapan saja).
+            Relawan yang login Google <b>tanpa pra-registrasi email</b> akan diminta mengetik manual <b>ID Relawan</b> (atau pilih Relawan Baru) lalu muncul di kotak <b>Permintaan Aktivasi</b> di atas untuk Anda setujui dalam 1 klik.
           </span>
         </div>
 
@@ -599,6 +466,16 @@ export default function AdminPortal({
                       {isPrimaryOwner && (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-600 text-white">
                           Pemilik Utama
+                        </span>
+                      )}
+                      {u.idStatus === 'pending_approval' && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                          Menunggu Persetujuan ID
+                        </span>
+                      )}
+                      {u.idStatus === 'unclaimed' && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                          Belum Aktivasi ID
                         </span>
                       )}
                       {u.active === false && (

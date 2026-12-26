@@ -5,6 +5,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   onSnapshot,
   query,
   setDoc,
@@ -21,6 +22,8 @@ import {
   generateBszNo,
   generateRegNo,
 } from './constants';
+import { SEED_RELAWAN_IDS } from './relawanSeed';
+import { RELAWAN_ID_REGEX, normalizeRelawanId } from './relawanImport';
 
 function isLegacyDefaultAkadCatalog(catalog) {
   if (!Array.isArray(catalog) || catalog.length === 0) return true;
@@ -68,6 +71,7 @@ export async function ensureUserProfile(firebaseUser, prodaList) {
     const defaultProda = isBootstrapAdmin
       ? 'Prowil'
       : inviteData?.proda || 'Pangkalpinang';
+    const isPreVerified = isBootstrapAdmin || Boolean(inviteData);
     const profile = {
       uid: firebaseUser.uid,
       name: (
@@ -82,6 +86,11 @@ export async function ensureUserProfile(firebaseUser, prodaList) {
       proda: defaultProda,
       phone: '',
       active: true,
+      idStatus: isPreVerified ? 'verified' : 'unclaimed',
+      requestedAmilId: '',
+      requestedProda: '',
+      requestNote: '',
+      requestedAt: '',
       createdAt: now,
       updatedAt: now,
     };
@@ -583,8 +592,13 @@ export async function updateUserByAdmin(targetUser, updates, actor) {
     name: updates.name.trim().slice(0, 120),
     role: updates.role,
     proda: updates.proda,
-    amilId: updates.amilId.trim().slice(0, 40),
+    amilId: normalizeRelawanId(updates.amilId).slice(0, 40) || updates.amilId.trim().slice(0, 40),
     active: Boolean(updates.active),
+    idStatus: 'verified',
+    requestedAmilId: '',
+    requestedProda: '',
+    requestNote: '',
+    requestedAt: '',
     updatedAt: now,
   };
   try {
@@ -764,5 +778,336 @@ export async function pruneVerifiedProofsBefore(cutoffDate, donations, actor) {
     handleFirestoreError(err, OperationType.DELETE, 'donation_proofs');
   }
 }
+
+export async function submitRelawanIdRequest(
+  uid,
+  { name, phone, requestedAmilId, requestedProda, requestNote }
+) {
+  const cleanName = String(name || '').trim().slice(0, 120);
+  if (!cleanName) throw new Error('Nama lengkap wajib diisi.');
+  const cleanProda = String(requestedProda || '').trim().slice(0, 60);
+  if (!cleanProda) throw new Error('Wilayah tugas (Proda) wajib dipilih.');
+
+  const normalizedId = normalizeRelawanId(requestedAmilId);
+  if (normalizedId && !RELAWAN_ID_REGEX.test(normalizedId)) {
+    throw new Error('Format ID Relawan hanya boleh huruf, angka, garis bawah (_), atau tanda hubung (-) minimal 2 karakter.');
+  }
+
+  const now = new Date().toISOString();
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      name: cleanName,
+      phone: String(phone || '').replace(/\D/g, '').slice(0, 30),
+      idStatus: 'pending_approval',
+      requestedAmilId: normalizedId,
+      requestedProda: cleanProda,
+      requestNote: String(requestNote || '').trim().slice(0, 200),
+      requestedAt: now,
+      updatedAt: now,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+  }
+}
+
+export function subscribeRelawanRoster(onData) {
+  return onSnapshot(
+    collection(db, 'relawan_roster'),
+    (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      list.sort((a, b) => String(a.relawanId || a.id).localeCompare(String(b.relawanId || b.id)));
+      onData(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'relawan_roster')
+  );
+}
+
+export async function ensureRelawanRosterSeeded(actor, forceSyncMissing = false) {
+  try {
+    let existingSet = new Set();
+    if (forceSyncMissing) {
+      const allSnap = await getDocs(collection(db, 'relawan_roster'));
+      existingSet = new Set(allSnap.docs.map((d) => d.id));
+    } else {
+      const checkSnap = await getDocs(query(collection(db, 'relawan_roster'), limit(1)));
+      if (!checkSnap.empty) {
+        return { seeded: 0, alreadySeeded: true };
+      }
+    }
+
+    const toCreate = SEED_RELAWAN_IDS.filter((id) => !existingSet.has(id));
+    if (toCreate.length === 0) {
+      return { seeded: 0, alreadySeeded: true };
+    }
+
+    const now = new Date().toISOString();
+    for (let i = 0; i < toCreate.length; i += 250) {
+      const batch = writeBatch(db);
+      for (const relawanId of toCreate.slice(i, i + 250)) {
+        batch.set(doc(db, 'relawan_roster', relawanId), {
+          relawanId,
+          label: '',
+          proda: '',
+          status: 'available',
+          linkedUid: '',
+          linkedEmail: '',
+          linkedName: '',
+          source: 'excel_seed',
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+      await batch.commit();
+    }
+
+    await writeAuditLog({
+      action: 'SEED_RELAWAN_ROSTER',
+      entityType: 'relawan_roster',
+      entityId: 'NPT_Abang_Seperadik',
+      actor,
+      summary: `Inject ${toCreate.length} ID Relawan resmi dari NPT_Abang_Seperadik.xlsx ke database`,
+    });
+
+    return { seeded: toCreate.length, alreadySeeded: false };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'relawan_roster');
+  }
+}
+
+export async function upsertRelawanRosterItem(input, existingRoster, existingUsers, actor, prodaList) {
+  const relawanId = normalizeRelawanId(input.relawanId);
+  if (!RELAWAN_ID_REGEX.test(relawanId)) {
+    throw new Error('ID Relawan wajib 2-40 karakter (huruf/angka, contoh: AAS01 atau MIL01).');
+  }
+
+  const emailLower = String(input.email || '').trim().toLowerCase().slice(0, 180);
+  const label = String(input.label || '').trim().slice(0, 120);
+  const proda = String(input.proda || '').trim().slice(0, 60);
+  const role = input.role || 'relawan';
+  const now = new Date().toISOString();
+
+  const existing = (existingRoster || []).find((r) => r.relawanId === relawanId);
+  if (
+    emailLower &&
+    existing &&
+    existing.status === 'linked' &&
+    existing.linkedEmail &&
+    existing.linkedEmail !== emailLower
+  ) {
+    throw new Error(`ID ${relawanId} sudah tertaut ke ${existing.linkedEmail}.`);
+  }
+
+  // If email is provided, also pre-register / update the user account
+  let matchedUid = existing?.linkedUid || '';
+  if (emailLower) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLower)) {
+      throw new Error('Format alamat email Google tidak valid.');
+    }
+    const existingUser = (existingUsers || []).find(
+      (u) => String(u.email || '').toLowerCase() === emailLower
+    );
+    matchedUid = existingUser?.uid || '';
+    await upsertStaffInvite(
+      {
+        email: emailLower,
+        name: label || emailLower.split('@')[0],
+        role,
+        proda: proda || 'Pangkalpinang',
+        amilId: relawanId,
+      },
+      existingUsers,
+      actor,
+      prodaList
+    );
+  }
+
+  const ref = doc(db, 'relawan_roster', relawanId);
+  const isLinked = Boolean(emailLower) || existing?.status === 'linked';
+  const payload = {
+    relawanId,
+    label: label || existing?.label || '',
+    proda: proda || existing?.proda || '',
+    status: isLinked ? 'linked' : 'available',
+    linkedUid: emailLower ? matchedUid : existing?.linkedUid || '',
+    linkedEmail: emailLower || existing?.linkedEmail || '',
+    linkedName: emailLower ? (label || emailLower.split('@')[0]) : existing?.linkedName || '',
+    source: existing?.source || 'manual',
+    createdAt: existing?.createdAt || now,
+    updatedAt: now,
+  };
+
+  try {
+    await setDoc(ref, payload);
+    await writeAuditLog({
+      action: 'UPSERT_RELAWAN_ROSTER',
+      entityType: 'relawan_roster',
+      entityId: relawanId,
+      actor,
+      summary: emailLower
+        ? `Tambahkan & tautkan ID ${relawanId} ke ${emailLower} (${role})`
+        : `Tambahkan ID Relawan ${relawanId} ke Master Roster (menunggu aktivasi Google)`,
+    });
+    return { relawanId, linked: isLinked };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `relawan_roster/${relawanId}`);
+  }
+}
+
+export async function importRelawanRosterBatch(entries, existingRoster, actor) {
+  const existingMap = new Map((existingRoster || []).map((r) => [r.relawanId, r]));
+  const fresh = (entries || []).filter((e) => RELAWAN_ID_REGEX.test(e.relawanId) && !existingMap.has(e.relawanId));
+
+  if (fresh.length === 0) {
+    return { added: 0, skipped: (entries || []).length };
+  }
+
+  const now = new Date().toISOString();
+  try {
+    for (let i = 0; i < fresh.length; i += 250) {
+      const batch = writeBatch(db);
+      for (const item of fresh.slice(i, i + 250)) {
+        batch.set(doc(db, 'relawan_roster', item.relawanId), {
+          relawanId: item.relawanId,
+          label: String(item.label || '').slice(0, 120),
+          proda: String(item.proda || '').slice(0, 60),
+          status: 'available',
+          linkedUid: '',
+          linkedEmail: '',
+          linkedName: '',
+          source: 'excel_import',
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+      await batch.commit();
+    }
+
+    await writeAuditLog({
+      action: 'IMPORT_RELAWAN_ROSTER',
+      entityType: 'relawan_roster',
+      entityId: `batch_${fresh.length}`,
+      actor,
+      summary: `Impor Excel/CSV ID Relawan: ${fresh.length} ID baru ditambahkan (${(entries || []).length - fresh.length} sudah ada dilewati)`,
+    });
+
+    return { added: fresh.length, skipped: (entries || []).length - fresh.length };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'relawan_roster');
+  }
+}
+
+export async function deleteRelawanRosterItem(item, actor) {
+  if (item.status !== 'available') {
+    throw new Error('ID yang sudah tertaut ke pengguna tidak dapat dihapus.');
+  }
+  try {
+    await deleteDoc(doc(db, 'relawan_roster', item.relawanId));
+    await writeAuditLog({
+      action: 'DELETE_RELAWAN_ROSTER',
+      entityType: 'relawan_roster',
+      entityId: item.relawanId,
+      actor,
+      summary: `Hapus ID Relawan ${item.relawanId} dari Master Roster`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `relawan_roster/${item.relawanId}`);
+  }
+}
+
+export async function approveRelawanIdRequest(
+  targetUser,
+  { amilId, proda, role, name },
+  existingRoster,
+  actor
+) {
+  const finalId = normalizeRelawanId(amilId);
+  if (!RELAWAN_ID_REGEX.test(finalId)) {
+    throw new Error('ID Relawan wajib 2-40 karakter huruf/angka (contoh: AAS01 atau MIL01).');
+  }
+  const finalProda = String(proda || targetUser.requestedProda || targetUser.proda || 'Pangkalpinang').trim().slice(0, 60);
+  const finalName = String(name || targetUser.name || '').trim().slice(0, 120);
+  const finalRole = role || targetUser.role || 'relawan';
+
+  const existingRosterDoc = (existingRoster || []).find((r) => r.relawanId === finalId);
+  if (
+    existingRosterDoc &&
+    existingRosterDoc.status === 'linked' &&
+    existingRosterDoc.linkedUid &&
+    existingRosterDoc.linkedUid !== targetUser.uid
+  ) {
+    throw new Error(
+      `ID ${finalId} sudah terpakai oleh ${existingRosterDoc.linkedName || existingRosterDoc.linkedEmail}. Pilih ID lain.`
+    );
+  }
+
+  const now = new Date().toISOString();
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'users', targetUser.uid), {
+      name: finalName,
+      amilId: finalId,
+      proda: finalProda,
+      role: finalRole,
+      active: true,
+      idStatus: 'verified',
+      requestedAmilId: '',
+      requestedProda: '',
+      requestNote: '',
+      requestedAt: '',
+      updatedAt: now,
+    });
+
+    batch.set(doc(db, 'relawan_roster', finalId), {
+      relawanId: finalId,
+      label: existingRosterDoc?.label || finalName,
+      proda: finalProda,
+      status: 'linked',
+      linkedUid: targetUser.uid,
+      linkedEmail: String(targetUser.email || '').toLowerCase(),
+      linkedName: finalName,
+      source: existingRosterDoc?.source || 'approval',
+      createdAt: existingRosterDoc?.createdAt || now,
+      updatedAt: now,
+    });
+
+    await batch.commit();
+
+    await writeAuditLog({
+      action: 'APPROVE_RELAWAN_ID',
+      entityType: 'user',
+      entityId: targetUser.uid,
+      actor,
+      summary: `Setujui aktivasi ${targetUser.email} -> ID ${finalId} (${finalRole}, Proda ${finalProda})${existingRosterDoc ? '' : ' [ID baru dibuat]'}`,
+    });
+    return { finalId, createdNewRoster: !existingRosterDoc };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `users/${targetUser.uid}`);
+  }
+}
+
+export async function rejectRelawanIdRequest(targetUser, reason, actor) {
+  const cleanReason = String(reason || '').trim().slice(0, 160);
+  if (!cleanReason) throw new Error('Alasan penolakan wajib diisi agar relawan tahu perbaikannya.');
+  const now = new Date().toISOString();
+  try {
+    await updateDoc(doc(db, 'users', targetUser.uid), {
+      idStatus: 'unclaimed',
+      requestedAmilId: '',
+      requestNote: `Ditolak Admin: ${cleanReason}`.slice(0, 200),
+      requestedAt: '',
+      updatedAt: now,
+    });
+    await writeAuditLog({
+      action: 'REJECT_RELAWAN_ID',
+      entityType: 'user',
+      entityId: targetUser.uid,
+      actor,
+      summary: `Tolak pengajuan ID ${targetUser.email} (${targetUser.requestedAmilId || 'tanpa ID'}): ${cleanReason}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${targetUser.uid}`);
+  }
+}
+
 
 

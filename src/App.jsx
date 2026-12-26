@@ -19,6 +19,7 @@ import { DEFAULT_APP_SETTINGS, ROLE_META } from './lib/constants';
 import { auth, logoutUser, signInWithGoogle } from './lib/firebase';
 import {
   ensureAppSettings,
+  ensureRelawanRosterSeeded,
   ensureUserProfile,
   subscribeAllUsers,
   subscribeAuditLogs,
@@ -26,11 +27,13 @@ import {
   subscribeDonations,
   subscribeDonors,
   subscribePersonalDonorDonations,
+  subscribeRelawanRoster,
   subscribeSettings,
   subscribeStaffInvites,
   subscribeUserProfile,
 } from './lib/dataService';
 import PublicLanding from './components/PublicLanding';
+import RelawanActivationGate from './components/RelawanActivationGate';
 import RelawanPortal from './components/RelawanPortal';
 import OperatorPortal from './components/OperatorPortal';
 import AdminPortal from './components/AdminPortal';
@@ -67,6 +70,7 @@ export default function App() {
   const [settings, setSettings] = useState(DEFAULT_APP_SETTINGS);
   const [users, setUsers] = useState([]);
   const [staffInvites, setStaffInvites] = useState([]);
+  const [relawanRoster, setRelawanRoster] = useState([]);
   const [donors, setDonors] = useState([]);
   const [donations, setDonations] = useState([]);
   const [personalDonorDonations, setPersonalDonorDonations] = useState([]);
@@ -105,6 +109,7 @@ export default function App() {
         setProfile(null);
         setUsers([]);
         setStaffInvites([]);
+        setRelawanRoster([]);
         setDonors([]);
         setDonations([]);
         setPersonalDonorDonations([]);
@@ -126,6 +131,16 @@ export default function App() {
 
         unsubProfile = subscribeUserProfile(user.uid, (p) => setProfile(p));
         unsubSettings = subscribeSettings((s) => setSettings(s));
+
+        if (ensured.role === 'admin') {
+          ensureRelawanRosterSeeded(ensured)
+            .then((res) => {
+              if (res?.seeded > 0) {
+                showToast(`${res.seeded} ID Relawan resmi dari Excel otomatis di-inject ke database.`);
+              }
+            })
+            .catch(() => {});
+        }
       } catch (err) {
         setAppError(err.message || 'Gagal memuat profil pengguna.');
       } finally {
@@ -140,22 +155,31 @@ export default function App() {
     };
   }, []);
 
-  // Role-scoped Firestore subscriptions (strictly gated on resolved active profile)
+  // Role-scoped Firestore subscriptions (strictly gated on resolved active & verified profile)
   useEffect(() => {
     if (!profile || profile.active === false) return undefined;
     const unsubs = [];
+    const isIdVerified =
+      profile.role !== 'relawan' || !profile.idStatus || profile.idStatus === 'verified';
 
     try {
-      unsubs.push(subscribeDonors(profile, setDonors));
-      unsubs.push(subscribeDonations(profile, setDonations));
       unsubs.push(subscribePersonalDonorDonations(profile.email, setPersonalDonorDonations));
 
-      if (profile.role === 'keuangan' || profile.role === 'admin') {
+      if (isIdVerified) {
+        unsubs.push(subscribeDonors(profile, setDonors));
+        unsubs.push(subscribeDonations(profile, setDonations));
+      } else {
+        setDonors([]);
+        setDonations([]);
+      }
+
+      if (isIdVerified && (profile.role === 'keuangan' || profile.role === 'admin')) {
         unsubs.push(subscribeBankMutations(setDbMutations));
       }
       if (profile.role === 'admin') {
         unsubs.push(subscribeAllUsers(setUsers));
         unsubs.push(subscribeStaffInvites(setStaffInvites));
+        unsubs.push(subscribeRelawanRoster(setRelawanRoster));
         unsubs.push(subscribeAuditLogs(setAuditLogs));
       }
     } catch (err) {
@@ -165,7 +189,7 @@ export default function App() {
     return () => {
       unsubs.forEach((u) => u?.());
     };
-  }, [profile?.uid, profile?.role, profile?.email, profile?.active]);
+  }, [profile?.uid, profile?.role, profile?.email, profile?.active, profile?.idStatus]);
 
   const handleSignIn = async () => {
     setAuthState({ loading: true, error: '', needsStandalone: false });
@@ -217,6 +241,14 @@ export default function App() {
     [donations]
   );
 
+  const pendingApprovalCount = useMemo(
+    () => users.filter((u) => u.idStatus === 'pending_approval').length,
+    [users]
+  );
+
+  const isIdVerified =
+    !profile || profile.role !== 'relawan' || !profile.idStatus || profile.idStatus === 'verified';
+
   if (!authReady) {
     return (
       <div className="min-h-screen bg-slate-50 grid place-items-center p-6">
@@ -250,6 +282,42 @@ export default function App() {
           </button>
         </div>
       </div>
+    );
+  }
+
+  if (!isIdVerified) {
+    return (
+      <>
+        <RelawanActivationGate
+          profile={profile}
+          settings={settings}
+          personalDonorDonations={personalDonorDonations}
+          onOpenDetail={(donation) => setSelectedDetail({ donation, matchedInfo: null })}
+          onLogout={handleLogout}
+          showToast={showToast}
+        />
+        {selectedDetail && (
+          <DonationDetailSheet
+            donation={
+              personalDonorDonations.find((d) => d.id === selectedDetail.donation.id) ||
+              selectedDetail.donation
+            }
+            profile={profile}
+            canVerify={false}
+            matchedInfo={null}
+            onClose={() => setSelectedDetail(null)}
+            onStartRevision={() => {}}
+            showToast={showToast}
+          />
+        )}
+        {toastMsg && (
+          <div className="fixed left-4 right-4 sm:left-auto sm:right-6 bottom-6 z-50 sm:max-w-sm">
+            <div className="bg-slate-900 text-white text-xs sm:text-sm font-medium rounded-2xl px-4 py-3 shadow-lg">
+              {toastMsg}
+            </div>
+          </div>
+        )}
+      </>
     );
   }
 
@@ -294,6 +362,11 @@ export default function App() {
                         ? 'Operator Keuangan'
                         : 'Relawan Amil'}
                     </span>
+                    {ws === 'admin' && pendingApprovalCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px]">
+                        {pendingApprovalCount}
+                      </span>
+                    )}
                     {ws === 'keuangan' && pendingBadgeCount > 0 && (
                       <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px]">
                         {pendingBadgeCount}
@@ -330,6 +403,15 @@ export default function App() {
                       }`}
                     >
                       {pendingBadgeCount}
+                    </span>
+                  )}
+                  {t.key === 'pengguna' && pendingApprovalCount > 0 && (
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] ${
+                        activeTab === t.key ? 'bg-white text-emerald-700' : 'bg-amber-500 text-white'
+                      }`}
+                    >
+                      {pendingApprovalCount}
                     </span>
                   )}
                 </button>
@@ -369,7 +451,7 @@ export default function App() {
               <div className="min-w-0">
                 <div className="font-bold text-sm leading-tight truncate">Panziswil Babel</div>
                 <div className="text-[11px] text-slate-500 truncate">
-                  {profile.name} · Proda {profile.proda}
+                  {profile.name} · {profile.amilId} · {profile.proda}
                 </div>
               </div>
             </div>
@@ -392,7 +474,11 @@ export default function App() {
                     activeWorkspace === ws ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600'
                   }`}
                 >
-                  {ws === 'admin' ? 'Admin' : ws === 'keuangan' ? `Operator${pendingBadgeCount ? ` (${pendingBadgeCount})` : ''}` : 'Relawan'}
+                  {ws === 'admin'
+                    ? `Admin${pendingApprovalCount ? ` (${pendingApprovalCount})` : ''}`
+                    : ws === 'keuangan'
+                    ? `Operator${pendingBadgeCount ? ` (${pendingBadgeCount})` : ''}`
+                    : 'Relawan'}
                 </button>
               ))}
             </div>
@@ -452,6 +538,7 @@ export default function App() {
               settings={settings}
               users={users}
               staffInvites={staffInvites}
+              relawanRoster={relawanRoster}
               donors={donors}
               donations={donations}
               dbMutations={dbMutations}
@@ -487,6 +574,11 @@ export default function App() {
                 {t.key === 'antrean' && pendingBadgeCount > 0 && (
                   <span className="absolute top-1.5 right-1/4 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[10px] grid place-items-center">
                     {pendingBadgeCount}
+                  </span>
+                )}
+                {t.key === 'pengguna' && pendingApprovalCount > 0 && (
+                  <span className="absolute top-1.5 right-1/4 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-white text-[10px] grid place-items-center">
+                    {pendingApprovalCount}
                   </span>
                 )}
               </button>
