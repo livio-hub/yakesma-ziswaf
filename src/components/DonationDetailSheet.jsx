@@ -201,7 +201,7 @@ export default function DonationDetailSheet({
                 </div>
               ) : matchedInfo ? (
                 <div>
-                  <b>Cocok Otomatis dengan Mutasi CSV ({matchedInfo.confidence === 'tinggi' ? 'Nominal + Nama Cocok' : 'Nominal & Bank Cocok'}):</b>{' '}
+                  <b>Cocok Otomatis dengan Mutasi CSV ({matchedInfo.label || 'Bank + Nominal'}):</b>{' '}
                   {matchedInfo.mutation.bank} · {matchedInfo.mutation.mutationDate} ·{' '}
                   <b>{rp(matchedInfo.mutation.amount)}</b> — {matchedInfo.mutation.description}
                 </div>

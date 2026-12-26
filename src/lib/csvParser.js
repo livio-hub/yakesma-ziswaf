@@ -32,7 +32,6 @@ export function parseRupiahAmount(raw) {
   str = str.replace(/[^\d.,]/g, '');
   if (!str) return 0;
 
-  // Determine decimal vs thousand separators
   const lastComma = str.lastIndexOf(',');
   const lastDot = str.lastIndexOf('.');
   let numStr = str;
@@ -41,7 +40,7 @@ export function parseRupiahAmount(raw) {
       // 1.500.000,00 -> Indonesian format
       numStr = str.replace(/\./g, '').replace(',', '.');
     } else {
-      // 1,500,000.00 -> US format
+      // 1,500,000.00 -> BSI / US format
       numStr = str.replace(/,/g, '');
     }
   } else if (lastComma > -1) {
@@ -57,19 +56,46 @@ export function parseRupiahAmount(raw) {
   return isNeg ? -Math.round(parsed) : Math.round(parsed);
 }
 
-function makeFingerprint(bank, date, amount, desc) {
-  const clean = `${bank}|${date}|${amount}|${desc}`
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
-  // Short stable hash + prefix to stay well within maxLength 160
+function normalizeBankName(rawBank, fallbackBank) {
+  const s = String(rawBank || '').trim();
+  if (!s) return fallbackBank;
+  const low = s.toLowerCase();
+  if (low.includes('syariah indonesia') || low === 'bsi') return 'BSI';
+  if (low.includes('rakyat indonesia') || low.includes('bri')) return 'BRI';
+  if (low.includes('mandiri')) return 'Mandiri';
+  if (low.includes('sumsel babel')) return 'Sumsel Babel';
+  return s.slice(0, 40);
+}
+
+function makeFingerprint(bank, refNo, date, amount, desc) {
+  const keyBasis = refNo
+    ? `${bank}|${refNo}|${date}|${amount}`
+    : `${bank}|${date}|${amount}|${desc}`;
+  const clean = keyBasis.toLowerCase().replace(/\s+/g, ' ').trim();
   let hash = 2166136261;
   for (let i = 0; i < clean.length; i++) {
     hash ^= clean.charCodeAt(i);
     hash = Math.imul(hash, 16777619);
   }
   const hex = (hash >>> 0).toString(16).padStart(8, '0');
-  return `${bank.toLowerCase()}_${amount}_${hex}_${clean.slice(0, 40).replace(/[^a-z0-9]/g, '')}`.slice(0, 120);
+  const suffix = (refNo || desc).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 36);
+  return `${bank.toLowerCase()}_${amount}_${hex}_${suffix}`.slice(0, 120);
+}
+
+function buildDescription({ refNo, sender, rawDesc }) {
+  const parts = [];
+  if (refNo) parts.push(`[${refNo}]`);
+  if (sender) {
+    const descUp = rawDesc.toUpperCase();
+    const senderUp = sender.toUpperCase();
+    if (!descUp.includes(senderUp)) {
+      parts.push(`${sender} —`);
+    }
+  }
+  if (rawDesc) parts.push(rawDesc);
+  else if (sender) parts.push(sender);
+  else parts.push('Transfer Masuk');
+  return parts.join(' ').replace(/\s+/g, ' ').trim().slice(0, 290);
 }
 
 export function parseBankCsv(text, bankName = 'BSI') {
@@ -79,11 +105,9 @@ export function parseBankCsv(text, bankName = 'BSI') {
     return { rows: [], skippedDebits: 0, error: 'File CSV terlalu pendek atau kosong.' };
   }
 
-  // Detect delimiter from first 5 lines
   const sample = lines.slice(0, 5).join('\n');
   const delimiter = (sample.match(/;/g) || []).length > (sample.match(/,/g) || []).length ? ';' : ',';
 
-  // Find header row (bank CSVs sometimes have 1-5 metadata lines above the real table header)
   let headerIdx = -1;
   let headers = [];
   for (let i = 0; i < Math.min(lines.length, 12); i++) {
@@ -103,11 +127,14 @@ export function parseBankCsv(text, bankName = 'BSI') {
   }
 
   const idxDate = headers.findIndex((h) => /tgl|tanggal|date|waktu|posting/.test(h));
+  const idxRef = headers.findIndex((h) => /referensi|\bref\b|no\.?\s*ref/.test(h));
   const idxDesc = headers.findIndex((h) => /ket|desk|desc|uraian|remark|berita|narasi/.test(h));
-  const idxCredit = headers.findIndex((h) => /kredit|credit|\bcr\b/.test(h));
-  const idxDebit = headers.findIndex((h) => /debet|debit|\bdb\b/.test(h));
+  const idxSender = headers.findIndex((h) => /pengirim|sender|nama\s*pengirim/.test(h));
+  const idxCredit = headers.findIndex((h) => /kredit|credit/.test(h));
+  const idxDebit = headers.findIndex((h) => /debet|debit/.test(h));
   const idxAmount = headers.findIndex((h) => /nominal|jumlah|amount|mutasi|nilai/.test(h));
-  const idxType = headers.findIndex((h) => /tipe|type|jenis|dk|d\/k|cr\/db/.test(h));
+  const idxBank = headers.findIndex((h) => /bank\s*penerima|^bank$/.test(h));
+  const idxType = headers.findIndex((h) => /tipe|type|jenis|d\/k|cr\/db/.test(h));
 
   const rows = [];
   let skippedDebits = 0;
@@ -118,13 +145,15 @@ export function parseBankCsv(text, bankName = 'BSI') {
     if (cols.length < 2) continue;
 
     const rawDate = (idxDate >= 0 ? cols[idxDate] : cols[0]) || '';
-    const rawDesc = (idxDesc >= 0 ? cols[idxDesc] : cols[1]) || 'Transfer Masuk';
+    const refNo = idxRef >= 0 ? (cols[idxRef] || '').trim() : '';
+    const rawDesc = (idxDesc >= 0 ? cols[idxDesc] : cols[1]) || '';
+    const sender = idxSender >= 0 ? (cols[idxSender] || '').trim() : '';
+    const rawBank = idxBank >= 0 ? (cols[idxBank] || '').trim() : '';
 
     let creditAmount = 0;
     if (idxCredit >= 0) {
       creditAmount = parseRupiahAmount(cols[idxCredit]);
-      const debitAmount = idxDebit >= 0 ? parseRupiahAmount(cols[idxDebit]) : 0;
-      if (creditAmount <= 0 && debitAmount > 0) {
+      if (creditAmount <= 0) {
         skippedDebits++;
         continue;
       }
@@ -137,7 +166,6 @@ export function parseBankCsv(text, bankName = 'BSI') {
       }
       creditAmount = amt;
     } else {
-      // Fallback: last numeric column
       const fallback = parseRupiahAmount(cols[cols.length - 1]);
       if (fallback <= 0) {
         skippedDebits++;
@@ -146,16 +174,20 @@ export function parseBankCsv(text, bankName = 'BSI') {
       creditAmount = fallback;
     }
 
-    if (creditAmount <= 0) continue;
+    if (creditAmount <= 0) {
+      skippedDebits++;
+      continue;
+    }
 
-    const mutationDate = rawDate.slice(0, 40) || '-';
-    const description = rawDesc.slice(0, 280);
-    const fingerprint = makeFingerprint(bankName, mutationDate, creditAmount, description);
+    const rowBank = normalizeBankName(rawBank, bankName);
+    const mutationDate = rawDate.trim().slice(0, 40) || '-';
+    const description = buildDescription({ refNo, sender, rawDesc });
+    const fingerprint = makeFingerprint(rowBank, refNo, mutationDate, creditAmount, description);
     if (seen.has(fingerprint)) continue;
     seen.add(fingerprint);
 
     rows.push({
-      bank: bankName,
+      bank: rowBank,
       mutationDate,
       amount: creditAmount,
       description,
@@ -167,11 +199,22 @@ export function parseBankCsv(text, bankName = 'BSI') {
     return {
       rows: [],
       skippedDebits,
-      error: 'Tidak ditemukan baris mutasi uang masuk (kredit). Pastikan kolom Tanggal dan Kredit/Nominal tersedia.',
+      error: 'Tidak ditemukan baris mutasi uang masuk (kredit). Pastikan kolom Waktu/Tanggal dan Kredit/Nominal tersedia.',
     };
   }
 
   return { rows, skippedDebits, error: null };
+}
+
+function normalizeIsoDatePrefix(raw) {
+  const s = String(raw || '').trim();
+  // Match YYYY-MM-DD
+  const iso = s.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  // Match DD/MM/YYYY or DD-MM-YYYY
+  const dmy = s.match(/(\d{2})[/-](\d{2})[/-](\d{4})/);
+  if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+  return '';
 }
 
 export function findMutationMatch(donation, mutations) {
@@ -182,7 +225,11 @@ export function findMutationMatch(donation, mutations) {
 
   const dest = String(donation.destinationAccount || '').toUpperCase();
   const targetAmt = Number(donation.totalAmount) || 0;
-  const senderHint = String(donation.senderAccountName || donation.donorName || '').toUpperCase().split(' ')[0];
+  const targetDate = normalizeIsoDatePrefix(donation.donationDate);
+  const nameTokens = String(donation.senderAccountName || donation.donorName || '')
+    .toUpperCase()
+    .split(/[^A-Z0-9]+/)
+    .filter((w) => w.length >= 3 && !['HAMBA', 'ALLAH', 'BAPAK', 'IBU'].includes(w));
 
   const candidates = mutations.filter((m) => {
     if (m.matchedDonationId && m.matchedDonationId !== donation.id) return false;
@@ -192,33 +239,60 @@ export function findMutationMatch(donation, mutations) {
   });
 
   if (candidates.length === 0) return null;
-  // Prefer candidate whose description mentions the sender/donor name
-  if (senderHint && senderHint.length >= 3) {
-    const strong = candidates.find((c) => String(c.description || '').toUpperCase().includes(senderHint));
-    if (strong) return { mutation: strong, confidence: 'tinggi' };
+
+  let best = null;
+  for (const m of candidates) {
+    const mutDate = normalizeIsoDatePrefix(m.mutationDate);
+    const sameDate = Boolean(targetDate && mutDate && targetDate === mutDate);
+    const descUp = String(m.description || '').toUpperCase();
+    const matchedName = nameTokens.some((tok) => descUp.includes(tok));
+    const score = (sameDate ? 3 : 0) + (matchedName ? 3 : 0);
+
+    if (!best || score > best.score) {
+      const label =
+        sameDate && matchedName
+          ? 'Tanggal + Nama + Nominal'
+          : sameDate
+          ? 'Tanggal + Nominal'
+          : matchedName
+          ? 'Nama + Nominal'
+          : 'Bank + Nominal';
+      const confidence = sameDate && matchedName ? 'tinggi' : sameDate || matchedName ? 'sedang' : 'nominal';
+      best = { mutation: m, confidence, label, score };
+    }
   }
-  return { mutation: candidates[0], confidence: 'nominal' };
+
+  return best;
 }
 
 export function buildSampleCsv(bank = 'BSI', pendingDonations = []) {
-  const header = 'Tanggal,Keterangan,Debit,Kredit';
+  const bankFull =
+    bank === 'BSI'
+      ? 'Bank Syariah Indonesia'
+      : bank === 'BRI'
+      ? 'Bank Rakyat Indonesia'
+      : bank === 'Mandiri'
+      ? 'Bank Mandiri'
+      : bank;
+  const header = 'Waktu Transaksi;No. Referensi;Deskripsi;Nama Pengirim;Kredit;Bank Penerima;';
   const lines = [header];
+
   const sampleFromPending = pendingDonations
     .filter((d) => d.paymentMethod === 'Transfer' && String(d.destinationAccount || '').toUpperCase().includes(bank.toUpperCase()))
     .slice(0, 3);
 
-  for (const d of sampleFromPending) {
-    const sender = (d.senderAccountName || d.donorName || 'DONATUR').toUpperCase().replace(/,/g, ' ');
-    const tgl = `${d.donationDate} ${d.transferTime || '10:15'}`;
-    lines.push(`${tgl},TRF MBANKING ${sender},0,${d.totalAmount}`);
-  }
+  sampleFromPending.forEach((d, idx) => {
+    const sender = (d.senderAccountName || d.donorName || 'DONATUR').toUpperCase().replace(/;/g, ' ');
+    const amt = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(d.totalAmount);
+    const ref = `FT2612${idx + 1}SMP${idx + 1}`;
+    lines.push(`${d.donationDate};${ref};TRF Dari - ${sender};${sender};${amt};${bankFull};CR`);
+  });
 
   if (lines.length === 1) {
-    lines.push('2026-12-25 18:41,TRF MBANKING RINA MARLINA,0,435000');
-    lines.push('2026-12-25 15:12,TRF CV BERKAH TIMAH,0,1500000');
+    lines.push(`2026-05-01;FT26121R3GPZ;BIFAST - TRF Dari - Bank Mandiri - KUNCORO BAYU AJI;KUNCORO BAYU AJI;100,000.00;${bankFull};CR`);
+    lines.push(`2026-05-02;FT26122KP59J\\BNK;zakat profesi - TRF Dari - SUGIYANTO;SUGIYANTO;225,000.00;${bankFull};CR`);
   }
-  lines.push('2026-12-25 09:00,BIAYA ADMIN BULANAN,15000,0');
-  lines.push('2026-12-24 14:22,TRF HAMBA ALLAH TANPA LAPORAN,0,250000');
+  lines.push(`2026-05-03;7087589506.10.202605;Biaya Administrasi;YYS KESEJAHTERAAN MADANI (YAKESMA);;;CR`);
   return lines.join('\n');
 }
 
