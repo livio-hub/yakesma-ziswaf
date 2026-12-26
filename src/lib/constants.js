@@ -35,8 +35,13 @@ export const SEGMENTS = {
 };
 
 export const DEFAULT_AKAD_CATALOG = [
+  { name: 'Zakat Fitrah', segment: 'Zakat', defaultProgram: 'Umum', active: true },
+  { name: 'Zakat Maal', segment: 'Zakat', defaultProgram: 'Umum', active: true },
+  { name: 'Zakat Profesi', segment: 'Zakat', defaultProgram: 'Umum', active: true },
   { name: 'Bahagiakan Dai', segment: 'Infak/Sedekah', defaultProgram: 'Dakwah', active: true },
-  { name: 'Fidyah', segment: 'DSKL/Fidyah', defaultProgram: 'Kemanusiaan/Bencana', active: true },
+  { name: 'Bahagiakan Guru/ Dai', segment: 'Infak/Sedekah', defaultProgram: 'Dakwah', active: true },
+  { name: 'Berbagi Takjil/ Iftar Bahagia', segment: 'Infak/Sedekah', defaultProgram: 'Dakwah', active: true },
+  { name: 'Edisi Pelosok Ramadhan', segment: 'Infak/Sedekah', defaultProgram: 'Dakwah', active: true },
   { name: 'Ifthor Ramadhan', segment: 'Infak/Sedekah', defaultProgram: 'Dakwah', active: true },
   { name: 'Infak Umum (Bebas)', segment: 'Infak/Sedekah', defaultProgram: 'Umum', active: true },
   { name: 'Infak Peduli Bencana', segment: 'Infak/Sedekah', defaultProgram: 'Kemanusiaan/Bencana', active: true },
@@ -44,13 +49,16 @@ export const DEFAULT_AKAD_CATALOG = [
   { name: 'Palestina - Ifthor Keluarga Palestina', segment: 'Infak/Sedekah', defaultProgram: 'Kemanusiaan/Bencana', active: true },
   { name: 'Palestina - Infak Kemanusiaan', segment: 'Infak/Sedekah', defaultProgram: 'Kemanusiaan/Bencana', active: true },
   { name: 'Palestina - Kado Lebaran Keluarga Palestina', segment: 'Infak/Sedekah', defaultProgram: 'Kemanusiaan/Bencana', active: true },
+  { name: 'Santunan Bahagia Yatim-Dhuafa', segment: 'Infak/Sedekah', defaultProgram: 'Kemanusiaan/Bencana', active: true },
+  { name: 'Santunan Lansia Janda', segment: 'Infak/Sedekah', defaultProgram: 'Kemanusiaan/Bencana', active: true },
+  { name: 'Sebar Quran Nusantara', segment: 'Infak/Sedekah', defaultProgram: 'Dakwah', active: true },
   { name: 'Sedekah Quran', segment: 'Infak/Sedekah', defaultProgram: 'Dakwah', active: true },
   { name: 'Sedekah Shubuh', segment: 'Infak/Sedekah', defaultProgram: 'Dakwah', active: true },
   { name: 'Shopping Bersama Yatim', segment: 'Infak/Sedekah', defaultProgram: 'Pendidikan', active: true },
+  { name: 'THR Yatim dan Dhuafa', segment: 'Infak/Sedekah', defaultProgram: 'Kemanusiaan/Bencana', active: true },
   { name: 'Wakaf Lokal', segment: 'Wakaf', defaultProgram: 'Dakwah', active: true },
   { name: 'Wakaf Gedung Dakwah', segment: 'Wakaf', defaultProgram: 'Dakwah', active: true },
-  { name: 'Zakat Fitrah', segment: 'Zakat', defaultProgram: 'Umum', active: true },
-  { name: 'Zakat Maal', segment: 'Zakat', defaultProgram: 'Umum', active: true },
+  { name: 'Fidyah', segment: 'DSKL/Fidyah', defaultProgram: 'Kemanusiaan/Bencana', active: true },
 ];
 
 export const DEFAULT_PROGRAM_LIST = [

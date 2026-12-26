@@ -45,6 +45,12 @@ function isLegacyDefaultAkadCatalog(catalog) {
   return hasLegacyPlaceholders && !hasNewOfficial;
 }
 
+function getMissingOfficialAkads(catalog) {
+  if (!Array.isArray(catalog)) return DEFAULT_AKAD_CATALOG;
+  const existing = new Set(catalog.map((a) => String(a?.name || '').toLowerCase()));
+  return DEFAULT_AKAD_CATALOG.filter((a) => !existing.has(a.name.toLowerCase()));
+}
+
 function isLegacyDefaultBankAccounts(accounts) {
   if (!Array.isArray(accounts) || accounts.length === 0) return true;
   const nums = new Set(accounts.map((a) => String(a?.accountNumber || '').trim()));
@@ -59,6 +65,11 @@ function mergeSettingsWithMigrations(rawData) {
   let merged = { ...DEFAULT_APP_SETTINGS, ...rawData };
   if (isLegacyDefaultAkadCatalog(merged.akadCatalog)) {
     merged = { ...merged, akadCatalog: DEFAULT_AKAD_CATALOG };
+  } else {
+    const missing = getMissingOfficialAkads(merged.akadCatalog);
+    if (missing.length > 0) {
+      merged = { ...merged, akadCatalog: [...merged.akadCatalog, ...missing] };
+    }
   }
   if (isLegacyDefaultBankAccounts(merged.bankAccounts)) {
     merged = { ...merged, bankAccounts: DEFAULT_BANK_ACCOUNTS };
@@ -135,7 +146,9 @@ export async function ensureAppSettings(userProfile) {
     const snap = await getDoc(ref);
     if (snap.exists()) {
       const data = snap.data();
-      const needsAkadMig = isLegacyDefaultAkadCatalog(data.akadCatalog);
+      const needsAkadMig =
+        isLegacyDefaultAkadCatalog(data.akadCatalog) ||
+        getMissingOfficialAkads(data.akadCatalog).length > 0;
       const needsBankMig = isLegacyDefaultBankAccounts(data.bankAccounts);
       if (needsAkadMig || needsBankMig) {
         const migrated = mergeSettingsWithMigrations(data);

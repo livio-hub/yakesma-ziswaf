@@ -1309,7 +1309,7 @@ export default function AdminPortal({
             }
             className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 underline"
           >
-            Sinkronkan ke 16 Akad Resmi
+            Sinkronkan ke {DEFAULT_AKAD_CATALOG.length} Akad Resmi
           </button>
         </div>
         <div className="flex flex-wrap gap-1.5">
