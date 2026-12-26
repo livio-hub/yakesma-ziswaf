@@ -35,19 +35,22 @@ export const SEGMENTS = {
 };
 
 export const DEFAULT_AKAD_CATALOG = [
-  { name: 'Zakat Profesi', segment: 'Zakat', defaultProgram: 'Umum', active: true },
-  { name: 'Zakat Maal', segment: 'Zakat', defaultProgram: 'Umum', active: true },
-  { name: 'Zakat Fitrah', segment: 'Zakat', defaultProgram: 'Umum', active: true },
-  { name: 'Infak Umum (Bebas)', segment: 'Infak/Sedekah', defaultProgram: 'Umum', active: true },
-  { name: 'Sedekah Shubuh', segment: 'Infak/Sedekah', defaultProgram: 'Dakwah', active: true },
-  { name: 'Infak Yatim', segment: 'Infak/Sedekah', defaultProgram: 'Pendidikan', active: true },
-  { name: 'Bencana Aceh Sumatera', segment: 'Infak/Sedekah', defaultProgram: 'Kemanusiaan/Bencana', active: true },
   { name: 'Bahagiakan Dai', segment: 'Infak/Sedekah', defaultProgram: 'Dakwah', active: true },
-  { name: 'Infak Palestina', segment: 'Infak/Sedekah', defaultProgram: 'Kemanusiaan/Bencana', active: true },
-  { name: 'Wakaf Lokal (Uang)', segment: 'Wakaf', defaultProgram: 'Dakwah', active: true },
-  { name: 'Wakaf Melalui Uang', segment: 'Wakaf', defaultProgram: 'Ekonomi/UMKM', active: true },
   { name: 'Fidyah', segment: 'DSKL/Fidyah', defaultProgram: 'Kemanusiaan/Bencana', active: true },
-  { name: 'DSKL (Dana Sosial Keagamaan Lainnya)', segment: 'DSKL/Fidyah', defaultProgram: 'Umum', active: true },
+  { name: 'Ifthor Ramadhan', segment: 'Infak/Sedekah', defaultProgram: 'Dakwah', active: true },
+  { name: 'Infak Umum (Bebas)', segment: 'Infak/Sedekah', defaultProgram: 'Umum', active: true },
+  { name: 'Infak Peduli Bencana', segment: 'Infak/Sedekah', defaultProgram: 'Kemanusiaan/Bencana', active: true },
+  { name: 'Kado Lebaran Yatim dan Dhuafa', segment: 'Infak/Sedekah', defaultProgram: 'Kemanusiaan/Bencana', active: true },
+  { name: 'Palestina - Ifthor Keluarga Palestina', segment: 'Infak/Sedekah', defaultProgram: 'Kemanusiaan/Bencana', active: true },
+  { name: 'Palestina - Infak Kemanusiaan', segment: 'Infak/Sedekah', defaultProgram: 'Kemanusiaan/Bencana', active: true },
+  { name: 'Palestina - Kado Lebaran Keluarga Palestina', segment: 'Infak/Sedekah', defaultProgram: 'Kemanusiaan/Bencana', active: true },
+  { name: 'Sedekah Quran', segment: 'Infak/Sedekah', defaultProgram: 'Dakwah', active: true },
+  { name: 'Sedekah Shubuh', segment: 'Infak/Sedekah', defaultProgram: 'Dakwah', active: true },
+  { name: 'Shopping Bersama Yatim', segment: 'Infak/Sedekah', defaultProgram: 'Pendidikan', active: true },
+  { name: 'Wakaf Lokal', segment: 'Wakaf', defaultProgram: 'Dakwah', active: true },
+  { name: 'Wakaf Gedung Dakwah', segment: 'Wakaf', defaultProgram: 'Dakwah', active: true },
+  { name: 'Zakat Fitrah', segment: 'Zakat', defaultProgram: 'Umum', active: true },
+  { name: 'Zakat Maal', segment: 'Zakat', defaultProgram: 'Umum', active: true },
 ];
 
 export const DEFAULT_PROGRAM_LIST = [

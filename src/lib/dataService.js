@@ -15,11 +15,32 @@ import {
 import { db, handleFirestoreError, OperationType } from './firebase';
 import {
   BOOTSTRAP_ADMIN_EMAIL,
+  DEFAULT_AKAD_CATALOG,
   DEFAULT_APP_SETTINGS,
   generateAmilId,
   generateBszNo,
   generateRegNo,
 } from './constants';
+
+function isLegacyDefaultAkadCatalog(catalog) {
+  if (!Array.isArray(catalog) || catalog.length === 0) return true;
+  const names = new Set(catalog.map((a) => a?.name));
+  const hasLegacyPlaceholders =
+    names.has('Bencana Aceh Sumatera') &&
+    names.has('Wakaf Melalui Uang') &&
+    names.has('DSKL (Dana Sosial Keagamaan Lainnya)');
+  const hasNewOfficial =
+    names.has('Ifthor Ramadhan') || names.has('Wakaf Gedung Dakwah');
+  return hasLegacyPlaceholders && !hasNewOfficial;
+}
+
+function mergeSettingsWithCatalogMigration(rawData) {
+  const merged = { ...DEFAULT_APP_SETTINGS, ...rawData };
+  if (isLegacyDefaultAkadCatalog(merged.akadCatalog)) {
+    return { ...merged, akadCatalog: DEFAULT_AKAD_CATALOG };
+  }
+  return merged;
+}
 
 export async function ensureUserProfile(firebaseUser, prodaList) {
   const ref = doc(db, 'users', firebaseUser.uid);
@@ -76,7 +97,25 @@ export async function ensureAppSettings(userProfile) {
   try {
     const snap = await getDoc(ref);
     if (snap.exists()) {
-      return { ...DEFAULT_APP_SETTINGS, ...snap.data() };
+      const data = snap.data();
+      if (isLegacyDefaultAkadCatalog(data.akadCatalog)) {
+        const migrated = {
+          ...DEFAULT_APP_SETTINGS,
+          ...data,
+          akadCatalog: DEFAULT_AKAD_CATALOG,
+        };
+        if (userProfile?.role === 'admin') {
+          const payload = {
+            ...migrated,
+            updatedAt: new Date().toISOString(),
+            updatedBy: userProfile.name,
+          };
+          await setDoc(ref, payload);
+          return payload;
+        }
+        return migrated;
+      }
+      return { ...DEFAULT_APP_SETTINGS, ...data };
     }
     if (userProfile?.role === 'admin') {
       const now = new Date().toISOString();
@@ -99,7 +138,7 @@ export function subscribeSettings(onData) {
   return onSnapshot(
     ref,
     (snap) => {
-      onData(snap.exists() ? { ...DEFAULT_APP_SETTINGS, ...snap.data() } : DEFAULT_APP_SETTINGS);
+      onData(snap.exists() ? mergeSettingsWithCatalogMigration(snap.data()) : DEFAULT_APP_SETTINGS);
     },
     (err) => handleFirestoreError(err, OperationType.GET, 'app_settings/main')
   );

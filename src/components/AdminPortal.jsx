@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import {
   BOOTSTRAP_ADMIN_EMAIL,
+  DEFAULT_AKAD_CATALOG,
   ROLE_META,
   SEGMENTS,
   evaluateTarget,
@@ -889,7 +890,21 @@ export default function AdminPortal({
 
       {/* Akad Catalog */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 shadow-xs">
-        <div className="font-bold text-sm text-slate-900">Katalog Jenis Akad</div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="font-bold text-sm text-slate-900">Katalog Jenis Akad</div>
+          <button
+            type="button"
+            onClick={() =>
+              setDraft((p) => ({
+                ...p,
+                akadCatalog: DEFAULT_AKAD_CATALOG.map((a) => ({ ...a })),
+              }))
+            }
+            className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 underline"
+          >
+            Sinkronkan ke 16 Akad Resmi
+          </button>
+        </div>
         <div className="flex flex-wrap gap-1.5">
           {(draft.akadCatalog || []).map((a, idx) => (
             <button

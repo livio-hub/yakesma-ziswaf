@@ -127,9 +127,9 @@ export default function PublicLanding({ settings, onSignIn, authState }) {
         {/* 4 Segmen Dana */}
         <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {[
-            { title: 'Zakat', desc: 'Maal, Profesi & Fitrah', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-            { title: 'Infak & Sedekah', desc: 'Umum, Yatim, Dai & Palestina', cls: 'bg-sky-50 text-sky-700 border-sky-200' },
-            { title: 'Wakaf', desc: 'Wakaf Uang & Produktif', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+            { title: 'Zakat', desc: 'Zakat Fitrah & Zakat Maal', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+            { title: 'Infak & Sedekah', desc: 'Umum, Ramadhan, Yatim, Dai & Palestina', cls: 'bg-sky-50 text-sky-700 border-sky-200' },
+            { title: 'Wakaf', desc: 'Wakaf Lokal & Gedung Dakwah', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
             { title: 'DSKL & Fidyah', desc: 'Fidyah & Sosial Keagamaan', cls: 'bg-violet-50 text-violet-700 border-violet-200' },
           ].map((item) => (
             <div key={item.title} className={`rounded-2xl border p-4 ${item.cls}`}>

@@ -460,6 +460,9 @@ export default function DonationForm({
                     onChange={(e) => handleAkadChange(idx, e.target.value)}
                     className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white focus:outline-none focus:border-emerald-600"
                   >
+                    {item.akad && !activeAkad.some((a) => a.name === item.akad) && (
+                      <option value={item.akad}>{item.akad} (Arsip)</option>
+                    )}
                     {Object.keys(SEGMENTS).map((segName) => (
                       <optgroup key={segName} label={segName}>
                         {activeAkad
