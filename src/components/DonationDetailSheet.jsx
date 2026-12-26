@@ -1,11 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  Archive,
   CheckCircle2,
   Clock,
   Download,
   Edit3,
   FileText,
+  Loader2,
   MessageCircle,
   X,
   XCircle,
@@ -18,7 +20,7 @@ import {
   rp,
 } from '../lib/constants';
 import { buildWhatsAppBszLink, downloadBszPdf } from '../lib/bszPdf';
-import { verifyDonationDecision } from '../lib/dataService';
+import { getDonationProof, verifyDonationDecision } from '../lib/dataService';
 
 export default function DonationDetailSheet({
   donation,
@@ -32,9 +34,46 @@ export default function DonationDetailSheet({
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [proofState, setProofState] = useState({
+    loading: false,
+    dataUrl: donation?.proofImageData || '',
+    archived: false,
+  });
   const [checks, setChecks] = useState(() =>
     donation.paymentMethod === 'Transfer' && matchedInfo ? [true, true, false] : [false, false, false]
   );
+
+  useEffect(() => {
+    let active = true;
+    if (!donation) return undefined;
+    if (donation.proofImageData) {
+      setProofState({ loading: false, dataUrl: donation.proofImageData, archived: false });
+      return undefined;
+    }
+    if (!donation.hasProofDoc && !donation.proofFileName) {
+      setProofState({ loading: false, dataUrl: '', archived: false });
+      return undefined;
+    }
+
+    setProofState({ loading: true, dataUrl: '', archived: false });
+    getDonationProof(donation.id)
+      .then((proof) => {
+        if (!active) return;
+        if (proof?.imageData) {
+          setProofState({ loading: false, dataUrl: proof.imageData, archived: false });
+        } else {
+          setProofState({ loading: false, dataUrl: '', archived: true });
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        setProofState({ loading: false, dataUrl: '', archived: false });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [donation?.id, donation?.proofImageData, donation?.hasProofDoc, donation?.proofFileName]);
 
   if (!donation) return null;
 
@@ -213,33 +252,47 @@ export default function DonationDetailSheet({
             </div>
           )}
 
-          {/* Proof viewer */}
-          {donation.proofImageData && (
+          {/* Proof viewer (lazy-loaded) */}
+          {(proofState.loading || proofState.dataUrl || proofState.archived) && (
             <div className="space-y-1.5">
               <div className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
                 <FileText className="w-3.5 h-3.5" /> Bukti Lampiran ({donation.proofFileName || 'bukti'})
               </div>
-              {donation.proofImageData.startsWith('data:image') ? (
-                <a
-                  href={donation.proofImageData}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="block rounded-2xl overflow-hidden border border-slate-200 bg-slate-100"
-                >
-                  <img
-                    src={donation.proofImageData}
-                    alt="Bukti transaksi"
-                    className="w-full max-h-72 object-contain"
-                  />
-                </a>
+              {proofState.loading ? (
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-6 flex items-center justify-center gap-2 text-xs text-slate-500">
+                  <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
+                  <span>Memuat foto bukti...</span>
+                </div>
+              ) : proofState.dataUrl ? (
+                proofState.dataUrl.startsWith('data:image') ? (
+                  <a
+                    href={proofState.dataUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block rounded-2xl overflow-hidden border border-slate-200 bg-slate-100"
+                  >
+                    <img
+                      src={proofState.dataUrl}
+                      alt="Bukti transaksi"
+                      className="w-full max-h-72 object-contain"
+                    />
+                  </a>
+                ) : (
+                  <a
+                    href={proofState.dataUrl}
+                    download={donation.proofFileName || 'bukti.pdf'}
+                    className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold text-emerald-700"
+                  >
+                    <Download className="w-4 h-4" /> Unduh Lampiran PDF ({donation.proofFileName})
+                  </a>
+                )
               ) : (
-                <a
-                  href={donation.proofImageData}
-                  download={donation.proofFileName || 'bukti.pdf'}
-                  className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold text-emerald-700"
-                >
-                  <Download className="w-4 h-4" /> Unduh Lampiran PDF ({donation.proofFileName})
-                </a>
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600 flex items-start gap-2">
+                  <Archive className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
+                  <span>
+                    Foto bukti transaksi ini sudah diarsipkan & dibersihkan untuk menghemat ruang penyimpanan. Data nominal, rincian akad, dan BSZ tetap tersimpan utuh.
+                  </span>
+                </div>
               )}
             </div>
           )}

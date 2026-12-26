@@ -207,7 +207,7 @@ export default function DonationForm({
       if (form.paymentMethod === 'Transfer' && !form.transferTime) {
         return setError('Jam transfer sesuai struk wajib diisi untuk pencocokan mutasi.');
       }
-      if (!form.proofImageData) {
+      if (!form.proofImageData && !(editDonation && editDonation.hasProofDoc)) {
         return setError(
           form.paymentMethod === 'Cash'
             ? 'Unggah foto kuitansi / bukti serah terima tunai.'

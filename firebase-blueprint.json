@@ -79,6 +79,8 @@
         "destinationAccount": { "type": "string", "maxLength": 120 },
         "proofFileName": { "type": "string", "maxLength": 180 },
         "proofImageData": { "type": "string", "maxLength": 450000 },
+        "hasProofDoc": { "type": "boolean" },
+        "proofSizeBytes": { "type": "number" },
         "status": { "type": "string", "enum": ["pending", "verified", "rejected"] },
         "revisionCount": { "type": "number" },
         "verifiedByUid": { "type": "string", "maxLength": 128 },
@@ -145,6 +147,22 @@
         "updatedAt": { "type": "string", "maxLength": 40 }
       },
       "required": ["email", "name", "role", "proda", "amilId", "active", "createdByUid", "createdByName", "createdAt", "updatedAt"]
+    },
+    "DonationProof": {
+      "title": "Donation Proof",
+      "description": "Lampiran foto/PDF bukti transfer atau kuitansi tunai terpisah agar daftar transaksi ringan dan hemat kuota egress (lazy-load).",
+      "type": "object",
+      "properties": {
+        "donationId": { "type": "string", "maxLength": 128 },
+        "amilUid": { "type": "string", "maxLength": 128 },
+        "donorEmail": { "type": "string", "maxLength": 180 },
+        "fileName": { "type": "string", "maxLength": 180 },
+        "imageData": { "type": "string", "maxLength": 450000 },
+        "sizeBytes": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["donationId", "amilUid", "donorEmail", "fileName", "imageData", "sizeBytes", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -167,6 +185,10 @@
     "/donations/{donationId}": {
       "schema": "Donation",
       "description": "Seluruh transaksi laporan donasi ZISWAF (transfer & tunai)."
+    },
+    "/donation_proofs/{donationId}": {
+      "schema": "DonationProof",
+      "description": "Lampiran foto bukti transfer/kuitansi terpisah (lazy-load) dengan ID sama dengan dokumen donasi."
     },
     "/bank_mutations/{mutationId}": {
       "schema": "BankMutation",

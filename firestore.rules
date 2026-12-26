@@ -2,21 +2,13 @@ rules_version = '2';
 
 // Assumed Data Model:
 // - Collection users (ID: Firebase Auth UID):
-//   uid: string (required, immutable, == docId, <= 128)
-//   name: string (required, 1..120)
-//   email: string (required, immutable, lowercase, <= 180)
-//   role: string (required, enum ['relawan', 'keuangan', 'admin'])
-//   amilId: string (required, 1..40)
-//   proda: string (required, 1..60)
-//   phone: string (optional, <= 30)
-//   active: bool (required)
-//   createdAt: string (required, immutable, <= 40)
-//   updatedAt: string (required, <= 40)
+//   uid: string (required, immutable, == docId, <= 128), name: string (1..120), email: string (immutable, lowercase, <= 180),
+//   role: string (enum ['relawan', 'keuangan', 'admin']), amilId: string (1..40), proda: string (1..60),
+//   phone: string (optional, <= 30), active: bool (required), createdAt: string (immutable, <= 40), updatedAt: string (<= 40)
 // - Collection staff_invites (ID: lowercase Google email):
-//   email: string (required, == docId, lowercase, <= 180), name: string (1..120),
-//   role: string (enum ['relawan', 'keuangan', 'admin']), proda: string (1..60),
-//   amilId: string (1..40), active: bool (required), createdByUid: string (immutable),
-//   createdByName: string (1..120), createdAt: string (immutable), updatedAt: string (1..40)
+//   email: string (== docId, lowercase, <= 180), name: string (1..120), role: enum, proda: string (1..60),
+//   amilId: string (1..40), active: bool, createdByUid: string (immutable), createdByName: string (1..120),
+//   createdAt: string (immutable), updatedAt: string (1..40)
 // - Collection app_settings (ID: 'main'):
 //   targetAmount: number (> 0), periodLabel: string (1..60), zakatFitrahPerJiwa: number (>= 0),
 //   nisabEmas: number (>= 0), prodaList: list (1..30), bankAccounts: list (<= 20),
@@ -32,41 +24,43 @@ rules_version = '2';
 //   donorNpwp (<= 40), donorAddress (<= 300), senderAccountName (<= 120),
 //   items (list 1..10, EVERY element schema/size/amount validated), totalAmount (number == exact sum of items[].amount),
 //   donationDate (1..20), transferTime (<= 20), paymentMethod ('Transfer'|'Cash'),
-//   destinationAccount (1..120), proofFileName (<= 180), proofImageData (<= 450000),
+//   destinationAccount (1..120), proofFileName (<= 180), proofImageData (<= 450000, legacy fallback),
+//   hasProofDoc (optional bool), proofSizeBytes (optional number 0..450000),
 //   status ('pending'|'verified'|'rejected'), revisionCount (number >= 0),
 //   verifiedByUid (<= 128), verifiedByName (<= 120), verifiedAt (<= 40),
 //   rejectionReason (<= 400), bszNumber (<= 40), matchedMutationId (<= 128),
 //   history (append-only list 1..40, validated entries), createdAt (immutable), updatedAt (<= 40)
+// - Collection donation_proofs (ID: matching donationId — lazy-loaded proof images):
+//   donationId (immutable, == docId, 1..128), amilUid (immutable, == parent donation amilUid),
+//   donorEmail (required string, lowercase, == parent donation donorEmail), fileName (1..180),
+//   imageData (1..450000), sizeBytes (number 1..450000), createdAt (immutable), updatedAt (1..40)
 // - Collection bank_mutations (ID: auto):
 //   bank (1..40), mutationDate (1..40), amount (number > 0), description (1..300), fingerprint (1..160),
 //   matchedDonationId (<= 128, bidirectionally verified against verified donation on update), matchedRegNo (<= 40),
 //   uploadedByUid (immutable), uploadedByName (immutable, == user.name), uploadedAt (immutable)
 // - Collection audit_logs (ID: auto, append-only immutable):
-//   action (role-restricted enum), entityType (enum ['donation', 'bank_mutations', 'app_settings', 'user', 'staff_invites']),
+//   action (role-restricted enum), entityType (enum ['donation', 'donation_proofs', 'bank_mutations', 'app_settings', 'user', 'staff_invites']),
 //   entityId (1..128, foreign donation ownership/existence verified), regNo (<= 40),
 //   actorUid (== request.auth.uid), actorName (== user.name), actorRole (== user.role),
 //   summary (1..400), createdAt (1..40)
 //
 // Access Matrix (Multi-Admin explicitly requested by user: Bootstrap Admin 'liviomayesta10@gmail.com' + Admin-promoted/invited admins):
-// - users/{uid}: get: owner or admin; list: admin;
-//   create: owner (bootstrap admin -> role 'admin'; OR verified invite in staff_invites/{email} -> exact invited role/proda/amilId;
-//   OR uninvited -> role 'relawan', proda 'Pangkalpinang', amilId '^AMIL-PKP-[0-9]{3}$');
-//   update: active owner (only name, phone, updatedAt) or admin (cannot alter uid/email/createdAt; bootstrap admin email cannot be demoted/deactivated by non-bootstrap admin);
-//   delete: never.
+// - users/{uid}: get: owner or admin; list: admin; create: owner (bootstrap admin / staff_invites match / uninvited default relawan);
+//   update: active owner (only name, phone, updatedAt) or admin (bootstrap admin protected); delete: never.
 // - staff_invites/{emailKey}: get: admin or verified email matching emailKey; list/create/update/delete: admin only.
-// - app_settings/main: get: authenticated; list: never; create/update: admin; delete: never.
+// - app_settings/main: get: authenticated; list: never; create/update: admin (updatedBy verified); delete: never.
 // - donors/{donorId}: get: operator/admin or active owner (null-safe on UID-prefixed ID);
-//   list: operator/admin or active ownerUid; create: active user (UID-prefixed ID, ownerUid == auth.uid, proda == userProda);
-//   update: active ownerUid or admin (ownerUid/proda/createdAt immutable); delete: admin.
-// - donations/{donationId}: get: operator/admin, active amilUid, or verified donorEmail match (null-safe);
-//   list: operator/admin, active amilUid, or verified donorEmail == token.email.lower();
-//   create: active user (amilUid/amilId/amilName/proda verified, status == 'pending', revisionCount == 0, all items & sum verified);
-//   update: operator/admin on pending -> verified/rejected (verification fields only, append-only history, verified locks doc),
-//   or active amilUid/admin on rejected -> pending (revisionCount + 1, append-only history, clears verification fields); delete: never.
-// - bank_mutations/{mutationId}: get/list/create: operator/admin (uploadedByUid/Name verified);
-//   update: operator/admin (only matchedDonationId & matchedRegNo when unmatched, bidirectionally verified against verified donation); delete: admin.
-// - audit_logs/{logId}: get/list: admin only (protects staff emails in UPDATE_USER/UPSERT_INVITE summaries);
-//   create: active user with verified actorUid/actorName/actorRole/action/entityId; update/delete: never.
+//   list: operator/admin or active ownerUid; create/update: owner or admin; delete: admin.
+// - donations/{donationId}: get/list: operator/admin, active amilUid, or verified donorEmail match;
+//   create: active user (attribution/proda/items/sum verified, status pending);
+//   update: operator/admin on pending -> verified/rejected (verified locks doc), or amilUid/admin on rejected -> pending; delete: never.
+// - donation_proofs/{donationId}: get: operator/admin, active amilUid, or verified donorEmail (null-safe via parent donation);
+//   list: admin only (for annual full backup & archive cleanup);
+//   create: active owner relawan for own pending donation;
+//   update: owner relawan or admin only while parent donation is pending or rejected (locked once verified);
+//   delete: admin only, and ONLY when parent donation status == 'verified' (annual archive photo pruning).
+// - bank_mutations/{mutationId}: get/list/create/update: operator/admin (bidirectional verification); delete: admin.
+// - audit_logs/{logId}: get/list: admin only; create: active user with verified actor/role/action/entity; update/delete: never.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -125,6 +119,14 @@ service cloud.firestore {
 
     function inviteData(emailLower) {
       return get(/databases/$(database)/documents/staff_invites/$(emailLower)).data;
+    }
+
+    function parentDonationExists(donationId) {
+      return exists(/databases/$(database)/documents/donations/$(donationId));
+    }
+
+    function parentDonationData(donationId) {
+      return get(/databases/$(database)/documents/donations/$(donationId)).data;
     }
 
     function areImmutableFieldsUnchanged(fields) {
@@ -266,7 +268,7 @@ service cloud.firestore {
           'regNo', 'amilUid', 'amilId', 'amilName', 'proda',
           'donorName', 'donorCategory', 'donorWa', 'donorEmail', 'donorNpwp', 'donorAddress', 'senderAccountName',
           'items', 'totalAmount', 'donationDate', 'transferTime', 'paymentMethod', 'destinationAccount',
-          'proofFileName', 'proofImageData', 'status', 'revisionCount',
+          'proofFileName', 'proofImageData', 'hasProofDoc', 'proofSizeBytes', 'status', 'revisionCount',
           'verifiedByUid', 'verifiedByName', 'verifiedAt', 'rejectionReason', 'bszNumber', 'matchedMutationId',
           'history', 'createdAt', 'updatedAt'
         ])
@@ -291,6 +293,8 @@ service cloud.firestore {
         && isStringBetween(data.destinationAccount, 1, 120)
         && isOptionalString(data, 'proofFileName', 180)
         && isOptionalString(data, 'proofImageData', 450000)
+        && (!('hasProofDoc' in data) || data.hasProofDoc is bool)
+        && (!('proofSizeBytes' in data) || (data.proofSizeBytes is number && data.proofSizeBytes >= 0 && data.proofSizeBytes <= 450000))
         && data.status in ['pending', 'verified', 'rejected']
         && data.revisionCount is number && data.revisionCount >= 0 && data.revisionCount <= 50
         && isOptionalString(data, 'verifiedByUid', 128)
@@ -300,6 +304,20 @@ service cloud.firestore {
         && isOptionalString(data, 'bszNumber', 40)
         && isOptionalString(data, 'matchedMutationId', 128)
         && data.history is list && data.history.size() >= 1 && data.history.size() <= 40
+        && isStringBetween(data.createdAt, 1, 40)
+        && isStringBetween(data.updatedAt, 1, 40);
+    }
+
+    function isValidDonationProof(data, donationId) {
+      return data.keys().hasAll(['donationId', 'amilUid', 'donorEmail', 'fileName', 'imageData', 'sizeBytes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['donationId', 'amilUid', 'donorEmail', 'fileName', 'imageData', 'sizeBytes', 'createdAt', 'updatedAt'])
+        && data.donationId == donationId
+        && isStringBetween(data.donationId, 1, 128)
+        && isStringBetween(data.amilUid, 1, 128)
+        && data.donorEmail is string && data.donorEmail.size() <= 180 && data.donorEmail == data.donorEmail.lower()
+        && isStringBetween(data.fileName, 1, 180)
+        && isStringBetween(data.imageData, 1, 450000)
+        && data.sizeBytes is number && data.sizeBytes == data.imageData.size()
         && isStringBetween(data.createdAt, 1, 40)
         && isStringBetween(data.updatedAt, 1, 40);
     }
@@ -330,7 +348,7 @@ service cloud.firestore {
       return data.keys().hasAll(['action', 'entityType', 'entityId', 'actorUid', 'actorName', 'actorRole', 'summary', 'createdAt'])
         && data.keys().hasOnly(['action', 'entityType', 'entityId', 'regNo', 'actorUid', 'actorName', 'actorRole', 'summary', 'createdAt'])
         && isStringBetween(data.action, 1, 60)
-        && data.entityType in ['donation', 'bank_mutations', 'app_settings', 'user', 'staff_invites']
+        && data.entityType in ['donation', 'donation_proofs', 'bank_mutations', 'app_settings', 'user', 'staff_invites']
         && isStringBetween(data.entityId, 1, 128)
         && isOptionalString(data, 'regNo', 40)
         && isStringBetween(data.actorUid, 1, 128)
@@ -390,7 +408,11 @@ service cloud.firestore {
     match /app_settings/{settingId} {
       allow get: if isAuthenticated() && settingId == 'main';
       allow list: if false;
-      allow create, update: if isAdmin() && settingId == 'main' && isValidAppSettings(request.resource.data);
+      allow create, update: if isAdmin()
+        && userDocExists()
+        && settingId == 'main'
+        && isValidAppSettings(request.resource.data)
+        && request.resource.data.get('updatedBy', '') == currentUserData().get('name', '');
       allow delete: if false;
     }
 
@@ -456,7 +478,10 @@ service cloud.firestore {
             ])
             && ((request.resource.data.status == 'verified'
                 && request.resource.data.get('bszNumber', '').size() > 0
-                && request.resource.data.get('rejectionReason', '') == '')
+                && request.resource.data.get('rejectionReason', '') == ''
+                && (request.resource.data.get('matchedMutationId', '') == ''
+                  || (exists(/databases/$(database)/documents/bank_mutations/$(request.resource.data.get('matchedMutationId', '')))
+                    && get(/databases/$(database)/documents/bank_mutations/$(request.resource.data.get('matchedMutationId', ''))).data.get('matchedDonationId', '') == '')))
               || (request.resource.data.status == 'rejected'
                 && request.resource.data.get('rejectionReason', '').size() > 0
                 && request.resource.data.get('bszNumber', '') == ''
@@ -473,6 +498,37 @@ service cloud.firestore {
             && request.resource.data.get('bszNumber', '') == ''
             && request.resource.data.get('matchedMutationId', '') == ''));
       allow delete: if false;
+    }
+
+    match /donation_proofs/{donationId} {
+      allow get: if isOperator()
+        || (parentDonationExists(donationId)
+          && ((isActiveUser() && parentDonationData(donationId).amilUid == request.auth.uid)
+            || (isVerifiedEmail() && parentDonationData(donationId).get('donorEmail', '') == request.auth.token.email.lower())));
+      allow list: if isAdmin();
+      allow create: if isActiveUser()
+        && userDocExists()
+        && isValidDonationProof(request.resource.data, donationId)
+        && parentDonationExists(donationId)
+        && (parentDonationData(donationId).amilUid == request.auth.uid || isAdmin())
+        && request.resource.data.amilUid == parentDonationData(donationId).amilUid
+        && ((parentDonationData(donationId).status == 'pending'
+            && parentDonationData(donationId).revisionCount == 0
+            && request.resource.data.donorEmail == parentDonationData(donationId).donorEmail)
+          || (parentDonationData(donationId).status == 'rejected'
+            && getAfter(/databases/$(database)/documents/donations/$(donationId)).data.status == 'pending'
+            && request.resource.data.donorEmail == getAfter(/databases/$(database)/documents/donations/$(donationId)).data.donorEmail));
+      allow update: if isActiveUser()
+        && isValidDonationProof(request.resource.data, donationId)
+        && areImmutableFieldsUnchanged(['donationId', 'amilUid', 'createdAt'])
+        && parentDonationExists(donationId)
+        && parentDonationData(donationId).status == 'rejected'
+        && getAfter(/databases/$(database)/documents/donations/$(donationId)).data.status == 'pending'
+        && (resource.data.amilUid == request.auth.uid || isAdmin())
+        && request.resource.data.donorEmail == getAfter(/databases/$(database)/documents/donations/$(donationId)).data.donorEmail;
+      allow delete: if isAdmin()
+        && parentDonationExists(donationId)
+        && parentDonationData(donationId).status == 'verified';
     }
 
     match /bank_mutations/{mutationId} {
@@ -513,15 +569,21 @@ service cloud.firestore {
             && request.resource.data.action in [
               'SUBMIT_DONATION', 'REVISE_DONATION', 'VERIFY_DONATION',
               'REJECT_DONATION', 'IMPORT_CSV', 'UPDATE_SETTINGS',
-              'UPDATE_USER', 'UPSERT_INVITE', 'DELETE_INVITE'
+              'UPDATE_USER', 'UPSERT_INVITE', 'DELETE_INVITE', 'PRUNE_PROOFS'
             ])
           || (!isAdmin()
             && currentUserData().get('role', '') == 'keuangan'
             && request.resource.data.actorRole == 'keuangan'
-            && ((request.resource.data.action in ['SUBMIT_DONATION', 'REVISE_DONATION']
+            && ((request.resource.data.action == 'SUBMIT_DONATION'
                 && request.resource.data.entityType == 'donation'
                 && exists(/databases/$(database)/documents/donations/$(request.resource.data.entityId))
                 && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.amilUid == request.auth.uid
+                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.regNo == request.resource.data.get('regNo', ''))
+              || (request.resource.data.action == 'REVISE_DONATION'
+                && request.resource.data.entityType == 'donation'
+                && exists(/databases/$(database)/documents/donations/$(request.resource.data.entityId))
+                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.amilUid == request.auth.uid
+                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.revisionCount >= 1
                 && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.regNo == request.resource.data.get('regNo', ''))
               || (request.resource.data.action == 'VERIFY_DONATION'
                 && request.resource.data.entityType == 'donation'

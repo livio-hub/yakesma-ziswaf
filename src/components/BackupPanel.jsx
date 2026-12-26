@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
+  Archive,
   CheckCircle2,
   Database,
   Download,
@@ -7,10 +8,15 @@ import {
   FileSpreadsheet,
   HardDrive,
   ShieldCheck,
+  Trash2,
   Upload,
 } from 'lucide-react';
-import { rp } from '../lib/constants';
+import { rp, todayIso } from '../lib/constants';
 import { downloadCsvReport } from '../lib/csvParser';
+import {
+  fetchAllDonationProofs,
+  pruneVerifiedProofsBefore,
+} from '../lib/dataService';
 
 function timestampSlug() {
   const d = new Date();
@@ -43,62 +49,144 @@ export default function BackupPanel({
   showToast,
 }) {
   const [includeProofImages, setIncludeProofImages] = useState(false);
+  const [exportingJson, setExportingJson] = useState(false);
   const [verifyResult, setVerifyResult] = useState(null);
+
+  // Archive photo cleanup state (Admin only)
+  const [cutoffDate, setCutoffDate] = useState(() => todayIso());
+  const [confirmBackedUp, setConfirmBackedUp] = useState(false);
+  const [pruning, setPruning] = useState(false);
+  const [pruneNotice, setPruneNotice] = useState('');
 
   const isAdminScope = roleScope === 'admin';
   const verifiedTotal = donations
     .filter((d) => d.status === 'verified')
     .reduce((sum, d) => sum + (Number(d.totalAmount) || 0), 0);
 
-  const handleJsonBackup = () => {
-    const slug = timestampSlug();
-    const cleanedDonations = donations.map((d) => {
-      if (includeProofImages) return d;
-      const { proofImageData, ...rest } = d;
-      return {
-        ...rest,
-        hasProofImage: Boolean(proofImageData),
-      };
-    });
-
-    const payload = {
-      app: 'Panziswil Babel',
-      backupVersion: '1.0',
-      scope: roleScope,
-      includeProofImages,
-      exportedAt: new Date().toISOString(),
-      exportedBy: {
-        uid: profile.uid,
-        name: profile.name,
-        email: profile.email,
-        role: profile.role,
-      },
-      summary: {
-        periodLabel: settings.periodLabel,
-        targetAmount: settings.targetAmount,
-        donationsCount: cleanedDonations.length,
-        verifiedTotalAmount: verifiedTotal,
-        donorsCount: donors.length,
-        bankMutationsCount: dbMutations.length,
-        ...(isAdminScope ? { usersCount: users.length, auditLogsCount: auditLogs.length } : {}),
-      },
-      data: {
-        donations: cleanedDonations,
-        donors,
-        bank_mutations: dbMutations,
-        ...(isAdminScope
-          ? {
-              app_settings: settings,
-              users,
-              audit_logs: auditLogs,
-            }
-          : {}),
-      },
+  // Estimate Firestore photo & text storage usage vs 1 GiB (1024 MB) free tier
+  const storageStats = useMemo(() => {
+    let proofBytes = 0;
+    let proofCount = 0;
+    for (const d of donations) {
+      const sz = Number(d.proofSizeBytes) || (d.proofImageData ? d.proofImageData.length : 0);
+      if (sz > 0) {
+        proofBytes += sz;
+        proofCount += 1;
+      }
+    }
+    const textBytes = donations.length * 2500 + donors.length * 600 + dbMutations.length * 500 + auditLogs.length * 400;
+    const totalMb = (proofBytes + textBytes) / (1024 * 1024);
+    const pct = Math.min(100, Math.round((totalMb / 1024) * 1000) / 10);
+    return {
+      proofCount,
+      proofMb: proofBytes / (1024 * 1024),
+      totalMb,
+      pct,
     };
+  }, [donations, donors, dbMutations, auditLogs]);
 
-    const suffix = includeProofImages ? 'lengkap' : 'ringkas';
-    downloadJsonFile(`backup_panziswil_babel_${roleScope}_${suffix}_${slug}.json`, payload);
-    showToast(`Backup JSON (${suffix}) berhasil diunduh.`);
+  const eligiblePruneCount = useMemo(
+    () =>
+      donations.filter(
+        (d) =>
+          d.status === 'verified' &&
+          d.hasProofDoc === true &&
+          d.donationDate &&
+          String(d.donationDate) <= String(cutoffDate)
+      ).length,
+    [donations, cutoffDate]
+  );
+
+  const handleJsonBackup = async () => {
+    setExportingJson(true);
+    try {
+      const slug = timestampSlug();
+      let proofsMap = {};
+      if (includeProofImages && isAdminScope) {
+        proofsMap = await fetchAllDonationProofs();
+      }
+
+      const cleanedDonations = donations.map((d) => {
+        if (!includeProofImages) {
+          const { proofImageData, ...rest } = d;
+          return {
+            ...rest,
+            hasProofImage: Boolean(proofImageData || d.hasProofDoc),
+          };
+        }
+        const attachedProof = d.proofImageData || proofsMap[d.id]?.imageData || '';
+        return {
+          ...d,
+          proofImageData: attachedProof,
+        };
+      });
+
+      const payload = {
+        app: 'Panziswil Babel',
+        backupVersion: '1.1',
+        scope: roleScope,
+        includeProofImages,
+        exportedAt: new Date().toISOString(),
+        exportedBy: {
+          uid: profile.uid,
+          name: profile.name,
+          email: profile.email,
+          role: profile.role,
+        },
+        summary: {
+          periodLabel: settings.periodLabel,
+          targetAmount: settings.targetAmount,
+          donationsCount: cleanedDonations.length,
+          verifiedTotalAmount: verifiedTotal,
+          donorsCount: donors.length,
+          bankMutationsCount: dbMutations.length,
+          ...(isAdminScope ? { usersCount: users.length, auditLogsCount: auditLogs.length } : {}),
+        },
+        data: {
+          donations: cleanedDonations,
+          donors,
+          bank_mutations: dbMutations,
+          ...(isAdminScope
+            ? {
+                app_settings: settings,
+                users,
+                audit_logs: auditLogs,
+              }
+            : {}),
+        },
+      };
+
+      const suffix = includeProofImages ? 'lengkap' : 'ringkas';
+      downloadJsonFile(`backup_panziswil_babel_${roleScope}_${suffix}_${slug}.json`, payload);
+      showToast(`Backup JSON (${suffix}) berhasil diunduh.`);
+    } catch (err) {
+      showToast(`Gagal membuat backup JSON: ${err.message}`);
+    } finally {
+      setExportingJson(false);
+    }
+  };
+
+  const handlePruneProofs = async () => {
+    if (!confirmBackedUp) return;
+    setPruning(true);
+    setPruneNotice('');
+    try {
+      const res = await pruneVerifiedProofsBefore(cutoffDate, donations, profile);
+      if (res.deletedCount === 0) {
+        setPruneNotice('Tidak ada foto bukti terpisah pada periode tersebut yang masih tersimpan.');
+      } else {
+        const freedMb = (res.freedBytes / (1024 * 1024)).toFixed(2);
+        setPruneNotice(
+          `Berhasil membersihkan ${res.deletedCount} foto bukti arsip (~${freedMb} MB dibebaskan). Seluruh data teks transaksi & BSZ tetap utuh.`
+        );
+        showToast(`${res.deletedCount} foto arsip berhasil dibersihkan.`);
+      }
+      setConfirmBackedUp(false);
+    } catch (err) {
+      setPruneNotice(`Gagal membersihkan foto: ${err.message}`);
+    } finally {
+      setPruning(false);
+    }
   };
 
   const handleCsvDonations = () => {
@@ -245,7 +333,7 @@ export default function BackupPanel({
 
   return (
     <div className="space-y-4">
-      {/* Summary */}
+      {/* Summary & Backup */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-xs">
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -254,7 +342,7 @@ export default function BackupPanel({
               Backup Data {isAdminScope ? 'Lengkap (Admin)' : 'Operasional (Operator)'}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Unduh salinan data secara berkala (mingguan / akhir bulan) ke komputer atau Google Drive lembaga sebagai arsip cadangan.
+              Unduh salinan data secara berkala (bulanan / akhir periode tahunan) ke komputer atau Google Drive lembaga sebagai arsip cadangan.
             </p>
           </div>
           <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />
@@ -295,23 +383,28 @@ export default function BackupPanel({
             </div>
           </div>
 
-          <label className="flex items-center gap-2 text-xs text-emerald-900 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={includeProofImages}
-              onChange={(e) => setIncludeProofImages(e.target.checked)}
-              className="accent-emerald-600 rounded"
-            />
-            <span>Sertakan foto bukti transfer/kuitansi (ukuran file lebih besar, untuk arsip penuh)</span>
-          </label>
+          {isAdminScope && (
+            <label className="flex items-center gap-2 text-xs text-emerald-900 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includeProofImages}
+                onChange={(e) => setIncludeProofImages(e.target.checked)}
+                className="accent-emerald-600 rounded"
+              />
+              <span>Sertakan foto bukti transfer/kuitansi (unduh dari penyimpanan lampiran untuk arsip tahunan penuh)</span>
+            </label>
+          )}
 
           <button
             type="button"
+            disabled={exportingJson}
             onClick={handleJsonBackup}
-            className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition"
+            className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition disabled:opacity-60"
           >
             <Download className="w-4 h-4" />
-            Unduh Backup JSON ({includeProofImages ? 'Lengkap + Foto' : 'Ringkas'})
+            {exportingJson
+              ? 'Menyiapkan File Backup...'
+              : `Unduh Backup JSON (${includeProofImages && isAdminScope ? 'Lengkap + Foto' : 'Ringkas'})`}
           </button>
         </div>
 
@@ -359,6 +452,94 @@ export default function BackupPanel({
           </div>
         </div>
       </div>
+
+      {/* Admin Storage Usage & Archive Photo Cleanup */}
+      {isAdminScope && (
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-xs">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="font-bold text-sm text-slate-900 flex items-center gap-1.5">
+                <Archive className="w-4 h-4 text-amber-600" />
+                Kapasitas Penyimpanan & Arsip Foto Tahunan
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Foto bukti dimuat hanya saat detail dibuka agar hemat kuota. Di akhir tahun, Anda bisa membersihkan foto bukti transaksi SAH lama setelah mengunduh Backup JSON Lengkap.
+              </p>
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
+            <div className="flex justify-between text-xs">
+              <span className="text-slate-600">
+                Estimasi terpakai ({storageStats.proofCount} lampiran foto + data teks)
+              </span>
+              <span className="font-bold text-slate-900 tabular-nums">
+                {storageStats.totalMb.toFixed(2)} MB / 1.024 MB ({storageStats.pct}%)
+              </span>
+            </div>
+            <div className="h-2 rounded-full bg-slate-200 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all ${
+                  storageStats.pct > 75 ? 'bg-rose-500' : storageStats.pct > 45 ? 'bg-amber-500' : 'bg-emerald-600'
+                }`}
+                style={{ width: `${Math.max(1, storageStats.pct)}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 space-y-3">
+            <div className="grid sm:grid-cols-2 gap-2.5 items-end">
+              <div>
+                <label className="block text-[11px] font-semibold text-amber-950 mb-1">
+                  Bersihkan foto bukti SAH sampai tanggal
+                </label>
+                <input
+                  type="date"
+                  value={cutoffDate}
+                  onChange={(e) => setCutoffDate(e.target.value)}
+                  className="w-full rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs"
+                />
+              </div>
+              <div className="text-xs text-amber-900">
+                Transaksi SAH memenuhi syarat: <b>{eligiblePruneCount} transaksi</b>
+                <div className="text-[11px] text-amber-800">
+                  Data teks nominal, donatur, laporan & BSZ tetap utuh.
+                </div>
+              </div>
+            </div>
+
+            <label className="flex items-start gap-2 text-xs text-amber-950 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={confirmBackedUp}
+                onChange={(e) => setConfirmBackedUp(e.target.checked)}
+                className="accent-amber-600 mt-0.5 rounded"
+              />
+              <span>
+                Saya sudah mengunduh <b>Backup JSON (Lengkap + Foto)</b> di atas dan menyimpannya dengan aman di Google Drive / komputer lembaga.
+              </span>
+            </label>
+
+            <button
+              type="button"
+              disabled={!confirmBackedUp || pruning || eligiblePruneCount === 0}
+              onClick={handlePruneProofs}
+              className="w-full py-2.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 transition"
+            >
+              <Trash2 className="w-4 h-4" />
+              {pruning
+                ? 'Membersihkan Foto Arsip...'
+                : `Bersihkan Foto Bukti Arsip (${eligiblePruneCount} Transaksi)`}
+            </button>
+
+            {pruneNotice && (
+              <div className="rounded-lg bg-white border border-amber-200 px-3 py-2 text-xs text-slate-700">
+                {pruneNotice}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Verify Backup Integrity */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 shadow-xs">

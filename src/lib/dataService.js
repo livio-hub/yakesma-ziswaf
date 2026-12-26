@@ -4,6 +4,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
   query,
   setDoc,
@@ -261,6 +262,9 @@ export async function createDonationReport(payload, actor, settings) {
   }));
   const totalAmount = items.reduce((sum, i) => sum + i.amount, 0);
 
+  const hasProof = Boolean(payload.proofImageData);
+  const proofSizeBytes = hasProof ? payload.proofImageData.length : 0;
+
   const docData = {
     regNo,
     amilUid: actor.uid,
@@ -281,7 +285,9 @@ export async function createDonationReport(payload, actor, settings) {
     paymentMethod: payload.paymentMethod,
     destinationAccount: payload.destinationAccount,
     proofFileName: payload.proofFileName || '',
-    proofImageData: payload.proofImageData || '',
+    proofImageData: '',
+    hasProofDoc: hasProof,
+    proofSizeBytes,
     status: 'pending',
     revisionCount: 0,
     verifiedByUid: '',
@@ -306,6 +312,18 @@ export async function createDonationReport(payload, actor, settings) {
 
   try {
     const created = await addDoc(collection(db, 'donations'), docData);
+    if (hasProof) {
+      await setDoc(doc(db, 'donation_proofs', created.id), {
+        donationId: created.id,
+        amilUid: actor.uid,
+        donorEmail: docData.donorEmail,
+        fileName: docData.proofFileName || 'bukti.jpg',
+        imageData: payload.proofImageData,
+        sizeBytes: proofSizeBytes,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
     await upsertDonorProfile(payload.donor, actor);
     await writeAuditLog({
       action: 'SUBMIT_DONATION',
@@ -332,12 +350,17 @@ export async function reviseDonationReport(existing, payload, actor) {
   }));
   const totalAmount = items.reduce((sum, i) => sum + i.amount, 0);
   const nextRev = (Number(existing.revisionCount) || 0) + 1;
+  const donorEmail = (payload.donor.email || '').trim().toLowerCase().slice(0, 180);
+  const hasNewProof = Boolean(payload.proofImageData);
+  const nextProofSize = hasNewProof
+    ? payload.proofImageData.length
+    : Number(existing.proofSizeBytes) || (existing.proofImageData ? existing.proofImageData.length : 0);
 
   const updates = {
     donorName: payload.donor.name.trim().slice(0, 120),
     donorCategory: payload.donor.category || 'Perorangan',
     donorWa: String(payload.donor.wa || '').replace(/\D/g, '').slice(0, 30),
-    donorEmail: (payload.donor.email || '').trim().toLowerCase().slice(0, 180),
+    donorEmail,
     donorNpwp: (payload.donor.npwp || '').trim().slice(0, 40),
     donorAddress: (payload.donor.address || '').trim().slice(0, 300),
     senderAccountName: (payload.donor.senderAccountName || '').trim().slice(0, 120),
@@ -348,7 +371,9 @@ export async function reviseDonationReport(existing, payload, actor) {
     paymentMethod: payload.paymentMethod,
     destinationAccount: payload.destinationAccount,
     proofFileName: payload.proofFileName || existing.proofFileName || '',
-    proofImageData: payload.proofImageData || existing.proofImageData || '',
+    proofImageData: hasNewProof ? '' : existing.proofImageData || '',
+    hasProofDoc: hasNewProof ? true : Boolean(existing.hasProofDoc),
+    proofSizeBytes: nextProofSize,
     status: 'pending',
     revisionCount: nextRev,
     rejectionReason: '',
@@ -365,7 +390,24 @@ export async function reviseDonationReport(existing, payload, actor) {
   };
 
   try {
-    await updateDoc(doc(db, 'donations', existing.id), updates);
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'donations', existing.id), updates);
+    if (hasNewProof) {
+      const proofRef = doc(db, 'donation_proofs', existing.id);
+      const prevProof = await getDoc(proofRef);
+      const proofPayload = {
+        donationId: existing.id,
+        amilUid: existing.amilUid,
+        donorEmail,
+        fileName: updates.proofFileName || 'bukti.jpg',
+        imageData: payload.proofImageData,
+        sizeBytes: payload.proofImageData.length,
+        createdAt: prevProof.exists() ? prevProof.data().createdAt || now : now,
+        updatedAt: now,
+      };
+      batch.set(proofRef, proofPayload);
+    }
+    await batch.commit();
     await writeAuditLog({
       action: 'REVISE_DONATION',
       entityType: 'donation',
@@ -390,7 +432,7 @@ export async function verifyDonationDecision(donation, isApproved, reason, actor
     verifiedAt: now,
     rejectionReason: isApproved ? '' : String(reason || '').trim().slice(0, 400),
     bszNumber,
-    matchedMutationId: isApproved && matchedMutation?.id ? matchedMutation.id : '',
+    matchedMutationId: isApproved && matchedMutation?.id && !matchedMutation.isLocal ? matchedMutation.id : '',
     history: [
       ...(donation.history || []),
       {
@@ -616,4 +658,72 @@ export async function deleteStaffInvite(invite, actor) {
     handleFirestoreError(err, OperationType.DELETE, `staff_invites/${emailKey}`);
   }
 }
+
+export async function getDonationProof(donationId) {
+  try {
+    const snap = await getDoc(doc(db, 'donation_proofs', donationId));
+    if (!snap.exists()) return null;
+    return { id: snap.id, ...snap.data() };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `donation_proofs/${donationId}`);
+  }
+}
+
+export async function fetchAllDonationProofs() {
+  try {
+    const snap = await getDocs(collection(db, 'donation_proofs'));
+    const map = {};
+    snap.docs.forEach((d) => {
+      map[d.id] = { id: d.id, ...d.data() };
+    });
+    return map;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'donation_proofs');
+  }
+}
+
+export async function pruneVerifiedProofsBefore(cutoffDate, donations, actor) {
+  const eligible = (donations || []).filter(
+    (d) =>
+      d.status === 'verified' &&
+      d.hasProofDoc === true &&
+      d.donationDate &&
+      String(d.donationDate) <= String(cutoffDate)
+  );
+  if (eligible.length === 0) {
+    return { deletedCount: 0, freedBytes: 0 };
+  }
+
+  try {
+    const existingProofsMap = await fetchAllDonationProofs();
+    const toDelete = eligible.filter((d) => Boolean(existingProofsMap[d.id]));
+    if (toDelete.length === 0) {
+      return { deletedCount: 0, freedBytes: 0 };
+    }
+
+    let freedBytes = 0;
+    for (let i = 0; i < toDelete.length; i += 400) {
+      const batch = writeBatch(db);
+      for (const d of toDelete.slice(i, i + 400)) {
+        const proof = existingProofsMap[d.id];
+        freedBytes += Number(proof?.sizeBytes || proof?.imageData?.length || 0);
+        batch.delete(doc(db, 'donation_proofs', d.id));
+      }
+      await batch.commit();
+    }
+
+    await writeAuditLog({
+      action: 'PRUNE_PROOFS',
+      entityType: 'donation_proofs',
+      entityId: cutoffDate,
+      actor,
+      summary: `Bersihkan ${toDelete.length} foto bukti arsip SAH <= ${cutoffDate} (~${(freedBytes / (1024 * 1024)).toFixed(2)} MB dibebaskan)`,
+    });
+
+    return { deletedCount: toDelete.length, freedBytes };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, 'donation_proofs');
+  }
+}
+
 
