@@ -1,0 +1,158 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Akun pengguna sistem YAKESMA ZISWAF (Relawan Amil, Operator Keuangan, atau Admin Pimpinan) beserta wilayah tugas Proda.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 180 },
+        "role": { "type": "string", "enum": ["relawan", "keuangan", "admin"] },
+        "amilId": { "type": "string", "maxLength": 40 },
+        "proda": { "type": "string", "maxLength": 60 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["uid", "name", "email", "role", "amilId", "proda", "active", "createdAt", "updatedAt"]
+    },
+    "AppSettings": {
+      "title": "App Settings",
+      "description": "Pengaturan master data YAKESMA: target bulanan relawan (default Rp 6.000.000), daftar Proda, rekening bank, akad, dan program.",
+      "type": "object",
+      "properties": {
+        "targetAmount": { "type": "number" },
+        "periodLabel": { "type": "string", "maxLength": 60 },
+        "zakatFitrahPerJiwa": { "type": "number" },
+        "nisabEmas": { "type": "number" },
+        "prodaList": { "type": "array" },
+        "bankAccounts": { "type": "array" },
+        "akadCatalog": { "type": "array" },
+        "programList": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 40 },
+        "updatedBy": { "type": "string", "maxLength": 120 }
+      },
+      "required": ["targetAmount", "periodLabel", "prodaList", "bankAccounts", "akadCatalog", "programList", "updatedAt"]
+    },
+    "Donor": {
+      "title": "Donor",
+      "description": "Data profil Donatur / Muzakki tersimpan agar relawan tidak perlu mengetik ulang.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 40 },
+        "wa": { "type": "string", "maxLength": 30 },
+        "email": { "type": "string", "maxLength": 180 },
+        "npwp": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 300 },
+        "proda": { "type": "string", "maxLength": 60 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["name", "category", "wa", "proda", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "Donation": {
+      "title": "Donation",
+      "description": "Transaksi laporan donasi ZISWAF (Transfer atau Tunai) beserta rincian multi-akad, bukti transfer/kuitansi, status verifikasi, dan BSZ.",
+      "type": "object",
+      "properties": {
+        "regNo": { "type": "string", "maxLength": 40 },
+        "amilUid": { "type": "string", "maxLength": 128 },
+        "amilId": { "type": "string", "maxLength": 40 },
+        "amilName": { "type": "string", "maxLength": 120 },
+        "proda": { "type": "string", "maxLength": 60 },
+        "donorName": { "type": "string", "maxLength": 120 },
+        "donorCategory": { "type": "string", "maxLength": 40 },
+        "donorWa": { "type": "string", "maxLength": 30 },
+        "donorEmail": { "type": "string", "maxLength": 180 },
+        "donorNpwp": { "type": "string", "maxLength": 40 },
+        "donorAddress": { "type": "string", "maxLength": 300 },
+        "senderAccountName": { "type": "string", "maxLength": 120 },
+        "items": { "type": "array" },
+        "totalAmount": { "type": "number" },
+        "donationDate": { "type": "string", "maxLength": 20 },
+        "transferTime": { "type": "string", "maxLength": 20 },
+        "paymentMethod": { "type": "string", "enum": ["Transfer", "Cash"] },
+        "destinationAccount": { "type": "string", "maxLength": 120 },
+        "proofFileName": { "type": "string", "maxLength": 180 },
+        "proofImageData": { "type": "string", "maxLength": 450000 },
+        "status": { "type": "string", "enum": ["pending", "verified", "rejected"] },
+        "revisionCount": { "type": "number" },
+        "verifiedByUid": { "type": "string", "maxLength": 128 },
+        "verifiedByName": { "type": "string", "maxLength": 120 },
+        "verifiedAt": { "type": "string", "maxLength": 40 },
+        "rejectionReason": { "type": "string", "maxLength": 400 },
+        "bszNumber": { "type": "string", "maxLength": 40 },
+        "matchedMutationId": { "type": "string", "maxLength": 128 },
+        "history": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["regNo", "amilUid", "amilId", "amilName", "proda", "donorName", "donorCategory", "donorWa", "items", "totalAmount", "donationDate", "paymentMethod", "destinationAccount", "status", "revisionCount", "history", "createdAt", "updatedAt"]
+    },
+    "BankMutation": {
+      "title": "Bank Mutation",
+      "description": "Baris mutasi uang masuk (kredit) hasil impor CSV rekening koran lembaga untuk pencocokan verifikasi.",
+      "type": "object",
+      "properties": {
+        "bank": { "type": "string", "maxLength": 40 },
+        "mutationDate": { "type": "string", "maxLength": 40 },
+        "amount": { "type": "number" },
+        "description": { "type": "string", "maxLength": 300 },
+        "fingerprint": { "type": "string", "maxLength": 160 },
+        "matchedDonationId": { "type": "string", "maxLength": 128 },
+        "matchedRegNo": { "type": "string", "maxLength": 40 },
+        "uploadedByUid": { "type": "string", "maxLength": 128 },
+        "uploadedByName": { "type": "string", "maxLength": 120 },
+        "uploadedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["bank", "mutationDate", "amount", "description", "fingerprint", "uploadedByUid", "uploadedByName", "uploadedAt"]
+    },
+    "AuditLog": {
+      "title": "Audit Log",
+      "description": "Catatan permanen (immutable) seluruh aksi verifikasi, penolakan, revisi, impor CSV, dan perubahan pengaturan.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "maxLength": 60 },
+        "entityType": { "type": "string", "maxLength": 40 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "regNo": { "type": "string", "maxLength": 40 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "maxLength": 30 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["action", "entityType", "entityId", "actorUid", "actorName", "actorRole", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": "UserProfile",
+      "description": "Profil pengguna, peran (relawan/keuangan/admin), ID Amil, dan wilayah Proda."
+    },
+    "/app_settings/{settingId}": {
+      "schema": "AppSettings",
+      "description": "Konfigurasi master data aplikasi (dokumen main)."
+    },
+    "/donors/{donorId}": {
+      "schema": "Donor",
+      "description": "Direktori donatur tersimpan milik relawan/lembaga."
+    },
+    "/donations/{donationId}": {
+      "schema": "Donation",
+      "description": "Seluruh transaksi laporan donasi ZISWAF (transfer & tunai)."
+    },
+    "/bank_mutations/{mutationId}": {
+      "schema": "BankMutation",
+      "description": "Baris mutasi kredit dari impor CSV rekening koran (khusus Operator Keuangan & Admin)."
+    },
+    "/audit_logs/{logId}": {
+      "schema": "AuditLog",
+      "description": "Log audit permanen (append-only) untuk akuntabilitas."
+    }
+  }
+}

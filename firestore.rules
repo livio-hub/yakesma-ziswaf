@@ -1,0 +1,475 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection users (ID: Firebase Auth UID):
+//   uid: string (required, immutable, == docId, <= 128)
+//   name: string (required, 1..120)
+//   email: string (required, immutable, lowercase, <= 180)
+//   role: string (required, enum ['relawan', 'keuangan', 'admin'])
+//   amilId: string (required, 1..40; non-admin create restricted to '^AMIL-PKP-[0-9]{3}$')
+//   proda: string (required, 1..60; non-admin create restricted to 'Pangkalpinang')
+//   phone: string (optional, <= 30)
+//   active: bool (required)
+//   createdAt: string (required, immutable, <= 40)
+//   updatedAt: string (required, <= 40)
+// - Collection app_settings (ID: 'main'):
+//   targetAmount: number (> 0), periodLabel: string (1..60), zakatFitrahPerJiwa: number (>= 0),
+//   nisabEmas: number (>= 0), prodaList: list (1..30), bankAccounts: list (<= 20),
+//   akadCatalog: list (1..60), programList: list (1..30), updatedAt: string (<= 40), updatedBy: string (<= 120)
+// - Collection donors (ID: '{ownerUid}_{wa}'):
+//   name: string (1..120), category: string (1..40), wa: string (1..30), email: string (<= 180),
+//   npwp: string (<= 40), address: string (<= 300), proda: string (1..60, immutable),
+//   ownerUid: string (immutable, == request.auth.uid on create), createdAt: string (immutable), updatedAt: string
+// - Collection donations (ID: auto):
+//   regNo (immutable, 1..40), amilUid (immutable), amilId (immutable, == user.amilId),
+//   amilName (immutable, == user.name), proda (immutable, == user.proda),
+//   donorName (1..120), donorCategory (1..40), donorWa (1..30), donorEmail (required string, lowercase, <= 180),
+//   donorNpwp (<= 40), donorAddress (<= 300), senderAccountName (<= 120),
+//   items (list 1..10, EVERY element schema/size/amount validated), totalAmount (number == exact sum of items[].amount),
+//   donationDate (1..20), transferTime (<= 20), paymentMethod ('Transfer'|'Cash'),
+//   destinationAccount (1..120), proofFileName (<= 180), proofImageData (<= 450000),
+//   status ('pending'|'verified'|'rejected'), revisionCount (number >= 0),
+//   verifiedByUid (<= 128), verifiedByName (<= 120), verifiedAt (<= 40),
+//   rejectionReason (<= 400), bszNumber (<= 40), matchedMutationId (<= 128),
+//   history (append-only list 1..40, validated entries), createdAt (immutable), updatedAt (<= 40)
+// - Collection bank_mutations (ID: auto):
+//   bank (1..40), mutationDate (1..40), amount (number > 0), description (1..300), fingerprint (1..160),
+//   matchedDonationId (<= 128, bidirectionally verified against verified donation on update), matchedRegNo (<= 40),
+//   uploadedByUid (immutable), uploadedByName (immutable, == user.name), uploadedAt (immutable)
+// - Collection audit_logs (ID: auto, append-only immutable):
+//   action (role-restricted enum), entityType (enum ['donation', 'bank_mutations', 'app_settings', 'user']),
+//   entityId (1..128, foreign donation ownership/existence verified), regNo (<= 40),
+//   actorUid (== request.auth.uid), actorName (== user.name), actorRole (== user.role),
+//   summary (1..400), createdAt (1..40)
+//
+// Access Matrix:
+// - users/{uid}: get: owner or admin; list: admin; create: owner (role 'relawan' with default proda/amilId, or 'admin' for bootstrap admin);
+//   update: active owner (only name, phone, updatedAt) or admin (uid/email/createdAt immutable); delete: never.
+// - app_settings/main: get: authenticated; list: never; create/update: admin; delete: never.
+// - donors/{donorId}: get: operator/admin or active owner (safe null check on UID-prefixed ID);
+//   list: operator/admin or active ownerUid; create: active user (UID-prefixed ID, ownerUid == auth.uid, proda == userProda);
+//   update: active ownerUid or admin (ownerUid/proda/createdAt immutable); delete: admin.
+// - donations/{donationId}: get: operator/admin, active amilUid, or verified donorEmail match (null-safe);
+//   list: operator/admin, active amilUid, or verified donorEmail == token.email.lower();
+//   create: active user (amilUid/amilId/amilName/proda verified, status == 'pending', revisionCount == 0, all items & sum verified);
+//   update: operator/admin on pending -> verified/rejected (verification fields only, append-only history, verified locks doc),
+//   or active amilUid/admin on rejected -> pending (revisionCount + 1, append-only history, clears verification fields); delete: never.
+// - bank_mutations/{mutationId}: get/list/create: operator/admin (uploadedByUid/Name verified);
+//   update: operator/admin (only matchedDonationId & matchedRegNo when unmatched, bidirectionally verified against verified donation); delete: admin.
+// - audit_logs/{logId}: get/list: operator/admin; create: active user with verified actorUid/actorName/actorRole/action/entityId; update/delete: never.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isVerifiedEmail() {
+      return isAuthenticated()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.size() > 0;
+    }
+
+    function isAdmin() {
+      return isVerifiedEmail() && request.auth.token.email.lower() == 'liviomayesta10@gmail.com';
+    }
+
+    function userDocExists() {
+      return isAuthenticated() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function currentUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isActiveUser() {
+      return isAdmin() || (userDocExists() && currentUserData().get('active', false) == true);
+    }
+
+    function isOperator() {
+      return isAdmin() || (isActiveUser() && currentUserData().get('role', '') == 'keuangan');
+    }
+
+    function currentUserProda() {
+      return currentUserData().get('proda', '');
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isStringBetween(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function hasOwnUidPrefix(docId) {
+      return docId.size() > request.auth.uid.size() + 1
+        && docId[0:request.auth.uid.size() + 1] == request.auth.uid + '_';
+    }
+
+    function isValidHistoryEntry(entry) {
+      return entry is map
+        && entry.keys().hasAll(['at', 'actor', 'note'])
+        && entry.keys().hasOnly(['at', 'actor', 'note'])
+        && isStringBetween(entry.at, 1, 40)
+        && isStringBetween(entry.actor, 1, 120)
+        && isStringBetween(entry.note, 1, 400);
+    }
+
+    function isValidDonationItem(item) {
+      return item is map
+        && item.keys().hasAll(['akad', 'segment', 'program', 'amount'])
+        && item.keys().hasOnly(['akad', 'segment', 'program', 'amount', 'note'])
+        && isStringBetween(item.akad, 1, 100)
+        && item.segment in ['Zakat', 'Infak/Sedekah', 'Wakaf', 'DSKL/Fidyah']
+        && isStringBetween(item.program, 1, 60)
+        && item.amount is number && item.amount > 0 && item.amount <= 100000000000
+        && isOptionalString(item, 'note', 200);
+    }
+
+    function isValidDonationItems(items) {
+      return items is list && items.size() >= 1 && items.size() <= 10
+        && isValidDonationItem(items[0])
+        && (items.size() <= 1 || isValidDonationItem(items[1]))
+        && (items.size() <= 2 || isValidDonationItem(items[2]))
+        && (items.size() <= 3 || isValidDonationItem(items[3]))
+        && (items.size() <= 4 || isValidDonationItem(items[4]))
+        && (items.size() <= 5 || isValidDonationItem(items[5]))
+        && (items.size() <= 6 || isValidDonationItem(items[6]))
+        && (items.size() <= 7 || isValidDonationItem(items[7]))
+        && (items.size() <= 8 || isValidDonationItem(items[8]))
+        && (items.size() <= 9 || isValidDonationItem(items[9]));
+    }
+
+    function hasExactItemsTotal(items, total) {
+      return (items.size() == 1 && total == items[0].amount)
+        || (items.size() == 2 && total == items[0].amount + items[1].amount)
+        || (items.size() == 3 && total == items[0].amount + items[1].amount + items[2].amount)
+        || (items.size() == 4 && total == items[0].amount + items[1].amount + items[2].amount + items[3].amount)
+        || (items.size() == 5 && total == items[0].amount + items[1].amount + items[2].amount + items[3].amount + items[4].amount)
+        || (items.size() == 6 && total == items[0].amount + items[1].amount + items[2].amount + items[3].amount + items[4].amount + items[5].amount)
+        || (items.size() == 7 && total == items[0].amount + items[1].amount + items[2].amount + items[3].amount + items[4].amount + items[5].amount + items[6].amount)
+        || (items.size() == 8 && total == items[0].amount + items[1].amount + items[2].amount + items[3].amount + items[4].amount + items[5].amount + items[6].amount + items[7].amount)
+        || (items.size() == 9 && total == items[0].amount + items[1].amount + items[2].amount + items[3].amount + items[4].amount + items[5].amount + items[6].amount + items[7].amount + items[8].amount)
+        || (items.size() == 10 && total == items[0].amount + items[1].amount + items[2].amount + items[3].amount + items[4].amount + items[5].amount + items[6].amount + items[7].amount + items[8].amount + items[9].amount);
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'role', 'amilId', 'proda', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'role', 'amilId', 'proda', 'phone', 'active', 'createdAt', 'updatedAt'])
+        && isStringBetween(data.uid, 1, 128)
+        && isStringBetween(data.name, 1, 120)
+        && isStringBetween(data.email, 3, 180)
+        && data.email == data.email.lower()
+        && data.role in ['relawan', 'keuangan', 'admin']
+        && isStringBetween(data.amilId, 1, 40)
+        && isStringBetween(data.proda, 1, 60)
+        && isOptionalString(data, 'phone', 30)
+        && data.active is bool
+        && isStringBetween(data.createdAt, 1, 40)
+        && isStringBetween(data.updatedAt, 1, 40);
+    }
+
+    function isValidAppSettings(data) {
+      return data.keys().hasAll(['targetAmount', 'periodLabel', 'prodaList', 'bankAccounts', 'akadCatalog', 'programList', 'updatedAt'])
+        && data.keys().hasOnly(['targetAmount', 'periodLabel', 'zakatFitrahPerJiwa', 'nisabEmas', 'prodaList', 'bankAccounts', 'akadCatalog', 'programList', 'updatedAt', 'updatedBy'])
+        && data.targetAmount is number && data.targetAmount > 0 && data.targetAmount <= 100000000000
+        && isStringBetween(data.periodLabel, 1, 60)
+        && (!('zakatFitrahPerJiwa' in data) || (data.zakatFitrahPerJiwa is number && data.zakatFitrahPerJiwa >= 0 && data.zakatFitrahPerJiwa <= 10000000))
+        && (!('nisabEmas' in data) || (data.nisabEmas is number && data.nisabEmas >= 0 && data.nisabEmas <= 100000000000))
+        && data.prodaList is list && data.prodaList.size() >= 1 && data.prodaList.size() <= 30 && data.prodaList[0] is map
+        && data.bankAccounts is list && data.bankAccounts.size() <= 20 && (data.bankAccounts.size() == 0 || data.bankAccounts[0] is map)
+        && data.akadCatalog is list && data.akadCatalog.size() >= 1 && data.akadCatalog.size() <= 60 && data.akadCatalog[0] is map
+        && data.programList is list && data.programList.size() >= 1 && data.programList.size() <= 30 && data.programList[0] is string
+        && isStringBetween(data.updatedAt, 1, 40)
+        && isOptionalString(data, 'updatedBy', 120);
+    }
+
+    function isValidDonor(data) {
+      return data.keys().hasAll(['name', 'category', 'wa', 'proda', 'ownerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'category', 'wa', 'email', 'npwp', 'address', 'proda', 'ownerUid', 'createdAt', 'updatedAt'])
+        && isStringBetween(data.name, 1, 120)
+        && isStringBetween(data.category, 1, 40)
+        && isStringBetween(data.wa, 1, 30)
+        && isOptionalString(data, 'email', 180)
+        && isOptionalString(data, 'npwp', 40)
+        && isOptionalString(data, 'address', 300)
+        && isStringBetween(data.proda, 1, 60)
+        && isStringBetween(data.ownerUid, 1, 128)
+        && isStringBetween(data.createdAt, 1, 40)
+        && isStringBetween(data.updatedAt, 1, 40);
+    }
+
+    function isValidDonation(data) {
+      return data.keys().hasAll([
+          'regNo', 'amilUid', 'amilId', 'amilName', 'proda',
+          'donorName', 'donorCategory', 'donorWa', 'donorEmail', 'items', 'totalAmount',
+          'donationDate', 'paymentMethod', 'destinationAccount',
+          'status', 'revisionCount', 'history', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'regNo', 'amilUid', 'amilId', 'amilName', 'proda',
+          'donorName', 'donorCategory', 'donorWa', 'donorEmail', 'donorNpwp', 'donorAddress', 'senderAccountName',
+          'items', 'totalAmount', 'donationDate', 'transferTime', 'paymentMethod', 'destinationAccount',
+          'proofFileName', 'proofImageData', 'status', 'revisionCount',
+          'verifiedByUid', 'verifiedByName', 'verifiedAt', 'rejectionReason', 'bszNumber', 'matchedMutationId',
+          'history', 'createdAt', 'updatedAt'
+        ])
+        && isStringBetween(data.regNo, 1, 40)
+        && isStringBetween(data.amilUid, 1, 128)
+        && isStringBetween(data.amilId, 1, 40)
+        && isStringBetween(data.amilName, 1, 120)
+        && isStringBetween(data.proda, 1, 60)
+        && isStringBetween(data.donorName, 1, 120)
+        && isStringBetween(data.donorCategory, 1, 40)
+        && isStringBetween(data.donorWa, 1, 30)
+        && data.donorEmail is string && data.donorEmail.size() <= 180 && data.donorEmail == data.donorEmail.lower()
+        && isOptionalString(data, 'donorNpwp', 40)
+        && isOptionalString(data, 'donorAddress', 300)
+        && isOptionalString(data, 'senderAccountName', 120)
+        && isValidDonationItems(data.items)
+        && data.totalAmount is number && data.totalAmount > 0 && data.totalAmount <= 100000000000
+        && hasExactItemsTotal(data.items, data.totalAmount)
+        && isStringBetween(data.donationDate, 1, 20)
+        && isOptionalString(data, 'transferTime', 20)
+        && data.paymentMethod in ['Transfer', 'Cash']
+        && isStringBetween(data.destinationAccount, 1, 120)
+        && isOptionalString(data, 'proofFileName', 180)
+        && isOptionalString(data, 'proofImageData', 450000)
+        && data.status in ['pending', 'verified', 'rejected']
+        && data.revisionCount is number && data.revisionCount >= 0 && data.revisionCount <= 50
+        && isOptionalString(data, 'verifiedByUid', 128)
+        && isOptionalString(data, 'verifiedByName', 120)
+        && isOptionalString(data, 'verifiedAt', 40)
+        && isOptionalString(data, 'rejectionReason', 400)
+        && isOptionalString(data, 'bszNumber', 40)
+        && isOptionalString(data, 'matchedMutationId', 128)
+        && data.history is list && data.history.size() >= 1 && data.history.size() <= 40
+        && isStringBetween(data.createdAt, 1, 40)
+        && isStringBetween(data.updatedAt, 1, 40);
+    }
+
+    function isValidBankMutation(data) {
+      return data.keys().hasAll([
+          'bank', 'mutationDate', 'amount', 'description', 'fingerprint',
+          'uploadedByUid', 'uploadedByName', 'uploadedAt'
+        ])
+        && data.keys().hasOnly([
+          'bank', 'mutationDate', 'amount', 'description', 'fingerprint',
+          'matchedDonationId', 'matchedRegNo',
+          'uploadedByUid', 'uploadedByName', 'uploadedAt'
+        ])
+        && isStringBetween(data.bank, 1, 40)
+        && isStringBetween(data.mutationDate, 1, 40)
+        && data.amount is number && data.amount > 0 && data.amount <= 100000000000
+        && isStringBetween(data.description, 1, 300)
+        && isStringBetween(data.fingerprint, 1, 160)
+        && isOptionalString(data, 'matchedDonationId', 128)
+        && isOptionalString(data, 'matchedRegNo', 40)
+        && isStringBetween(data.uploadedByUid, 1, 128)
+        && isStringBetween(data.uploadedByName, 1, 120)
+        && isStringBetween(data.uploadedAt, 1, 40);
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['action', 'entityType', 'entityId', 'actorUid', 'actorName', 'actorRole', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['action', 'entityType', 'entityId', 'regNo', 'actorUid', 'actorName', 'actorRole', 'summary', 'createdAt'])
+        && isStringBetween(data.action, 1, 60)
+        && data.entityType in ['donation', 'bank_mutations', 'app_settings', 'user']
+        && isStringBetween(data.entityId, 1, 128)
+        && isOptionalString(data, 'regNo', 40)
+        && isStringBetween(data.actorUid, 1, 128)
+        && isStringBetween(data.actorName, 1, 120)
+        && data.actorRole in ['relawan', 'keuangan', 'admin']
+        && isStringBetween(data.summary, 1, 400)
+        && isStringBetween(data.createdAt, 1, 40);
+    }
+
+    match /users/{uid} {
+      allow get: if isOwner(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isOwner(uid)
+        && isVerifiedEmail()
+        && isValidUser(request.resource.data)
+        && request.resource.data.uid == uid
+        && request.resource.data.email == request.auth.token.email.lower()
+        && request.resource.data.active == true
+        && ((isAdmin() && request.resource.data.role == 'admin')
+          || (!isAdmin()
+            && request.resource.data.role == 'relawan'
+            && request.resource.data.proda == 'Pangkalpinang'
+            && request.resource.data.amilId.matches('^AMIL-PKP-[0-9]{3}$')));
+      allow update: if isValidUser(request.resource.data)
+        && areImmutableFieldsUnchanged(['uid', 'email', 'createdAt'])
+        && ((isAdmin()
+            && (request.resource.data.role in ['relawan', 'keuangan']
+              || (uid == request.auth.uid && request.resource.data.role == 'admin')))
+          || (isOwner(uid)
+            && resource.data.active == true
+            && areImmutableFieldsUnchanged(['role', 'proda', 'amilId', 'active'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'phone', 'updatedAt'])));
+      allow delete: if false;
+    }
+
+    match /app_settings/{settingId} {
+      allow get: if isAuthenticated() && settingId == 'main';
+      allow list: if false;
+      allow create, update: if isAdmin() && settingId == 'main' && isValidAppSettings(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /donors/{donorId} {
+      allow get: if isOperator()
+        || (isActiveUser()
+          && ((resource == null && hasOwnUidPrefix(donorId))
+            || (resource != null && resource.data.ownerUid == request.auth.uid)));
+      allow list: if isOperator() || (isActiveUser() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isActiveUser()
+        && userDocExists()
+        && isValidDonor(request.resource.data)
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.proda == currentUserProda()
+        && (isAdmin() || hasOwnUidPrefix(donorId));
+      allow update: if isActiveUser()
+        && isValidDonor(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerUid', 'proda', 'createdAt'])
+        && (isAdmin() || resource.data.ownerUid == request.auth.uid);
+      allow delete: if isAdmin();
+    }
+
+    match /donations/{donationId} {
+      allow get: if isOperator()
+        || (isActiveUser() && resource != null && resource.data.amilUid == request.auth.uid)
+        || (isVerifiedEmail() && resource != null && resource.data.get('donorEmail', '') == request.auth.token.email.lower());
+      allow list: if isOperator()
+        || (isActiveUser() && resource.data.amilUid == request.auth.uid)
+        || (isVerifiedEmail() && resource.data.donorEmail == request.auth.token.email.lower());
+      allow create: if isActiveUser()
+        && userDocExists()
+        && isValidDonation(request.resource.data)
+        && request.resource.data.amilUid == request.auth.uid
+        && request.resource.data.amilId == currentUserData().get('amilId', '')
+        && request.resource.data.amilName == currentUserData().get('name', '')
+        && request.resource.data.proda == currentUserProda()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.revisionCount == 0
+        && request.resource.data.get('verifiedByUid', '') == ''
+        && request.resource.data.get('verifiedByName', '') == ''
+        && request.resource.data.get('verifiedAt', '') == ''
+        && request.resource.data.get('rejectionReason', '') == ''
+        && request.resource.data.get('bszNumber', '') == ''
+        && request.resource.data.get('matchedMutationId', '') == ''
+        && request.resource.data.history.size() == 1
+        && isValidHistoryEntry(request.resource.data.history[0])
+        && request.resource.data.history[0].actor == currentUserData().get('name', '');
+      allow update: if userDocExists()
+        && isValidDonation(request.resource.data)
+        && areImmutableFieldsUnchanged(['regNo', 'amilUid', 'amilId', 'amilName', 'proda', 'createdAt'])
+        && request.resource.data.history.size() == resource.data.history.size() + 1
+        && request.resource.data.history[0:resource.data.history.size()] == resource.data.history
+        && isValidHistoryEntry(request.resource.data.history[resource.data.history.size()])
+        && request.resource.data.history[resource.data.history.size()].actor == currentUserData().get('name', '')
+        && ((isOperator()
+            && resource.data.status == 'pending'
+            && request.resource.data.verifiedByUid == request.auth.uid
+            && request.resource.data.get('verifiedByName', '') == currentUserData().get('name', '')
+            && isStringBetween(request.resource.data.get('verifiedAt', ''), 1, 40)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status', 'verifiedByUid', 'verifiedByName', 'verifiedAt',
+              'rejectionReason', 'bszNumber', 'matchedMutationId', 'history', 'updatedAt'
+            ])
+            && ((request.resource.data.status == 'verified'
+                && request.resource.data.get('bszNumber', '').size() > 0
+                && request.resource.data.get('rejectionReason', '') == '')
+              || (request.resource.data.status == 'rejected'
+                && request.resource.data.get('rejectionReason', '').size() > 0
+                && request.resource.data.get('bszNumber', '') == ''
+                && request.resource.data.get('matchedMutationId', '') == '')))
+          || (isActiveUser()
+            && (resource.data.amilUid == request.auth.uid || isAdmin())
+            && resource.data.status == 'rejected'
+            && request.resource.data.status == 'pending'
+            && request.resource.data.revisionCount == resource.data.revisionCount + 1
+            && request.resource.data.get('verifiedByUid', '') == ''
+            && request.resource.data.get('verifiedByName', '') == ''
+            && request.resource.data.get('verifiedAt', '') == ''
+            && request.resource.data.get('rejectionReason', '') == ''
+            && request.resource.data.get('bszNumber', '') == ''
+            && request.resource.data.get('matchedMutationId', '') == ''));
+      allow delete: if false;
+    }
+
+    match /bank_mutations/{mutationId} {
+      allow get, list: if isOperator();
+      allow create: if isOperator()
+        && userDocExists()
+        && isValidBankMutation(request.resource.data)
+        && request.resource.data.uploadedByUid == request.auth.uid
+        && request.resource.data.uploadedByName == currentUserData().get('name', '')
+        && request.resource.data.get('matchedDonationId', '') == ''
+        && request.resource.data.get('matchedRegNo', '') == '';
+      allow update: if isOperator()
+        && isValidBankMutation(request.resource.data)
+        && areImmutableFieldsUnchanged([
+          'bank', 'mutationDate', 'amount', 'description', 'fingerprint',
+          'uploadedByUid', 'uploadedByName', 'uploadedAt'
+        ])
+        && resource.data.get('matchedDonationId', '') == ''
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['matchedDonationId', 'matchedRegNo'])
+        && isStringBetween(request.resource.data.matchedDonationId, 1, 128)
+        && isStringBetween(request.resource.data.matchedRegNo, 1, 40)
+        && exists(/databases/$(database)/documents/donations/$(request.resource.data.matchedDonationId))
+        && get(/databases/$(database)/documents/donations/$(request.resource.data.matchedDonationId)).data.status == 'verified'
+        && get(/databases/$(database)/documents/donations/$(request.resource.data.matchedDonationId)).data.regNo == request.resource.data.matchedRegNo
+        && get(/databases/$(database)/documents/donations/$(request.resource.data.matchedDonationId)).data.get('matchedMutationId', '') == mutationId;
+      allow delete: if isAdmin();
+    }
+
+    match /audit_logs/{logId} {
+      allow get, list: if isOperator();
+      allow create: if isActiveUser()
+        && userDocExists()
+        && isValidAuditLog(request.resource.data)
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.actorName == currentUserData().get('name', '')
+        && ((isAdmin()
+            && request.resource.data.actorRole == 'admin'
+            && request.resource.data.action in [
+              'SUBMIT_DONATION', 'REVISE_DONATION', 'VERIFY_DONATION',
+              'REJECT_DONATION', 'IMPORT_CSV', 'UPDATE_SETTINGS', 'UPDATE_USER'
+            ])
+          || (!isAdmin()
+            && currentUserData().get('role', '') == 'keuangan'
+            && request.resource.data.actorRole == 'keuangan'
+            && ((request.resource.data.action in ['SUBMIT_DONATION', 'REVISE_DONATION', 'VERIFY_DONATION', 'REJECT_DONATION']
+                && request.resource.data.entityType == 'donation'
+                && exists(/databases/$(database)/documents/donations/$(request.resource.data.entityId))
+                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.regNo == request.resource.data.get('regNo', ''))
+              || (request.resource.data.action == 'IMPORT_CSV'
+                && request.resource.data.entityType == 'bank_mutations')))
+          || (!isAdmin()
+            && currentUserData().get('role', '') == 'relawan'
+            && request.resource.data.actorRole == 'relawan'
+            && request.resource.data.action in ['SUBMIT_DONATION', 'REVISE_DONATION']
+            && request.resource.data.entityType == 'donation'
+            && exists(/databases/$(database)/documents/donations/$(request.resource.data.entityId))
+            && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.amilUid == request.auth.uid
+            && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.regNo == request.resource.data.get('regNo', '')));
+      allow update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

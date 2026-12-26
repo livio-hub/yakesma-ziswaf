@@ -1,0 +1,512 @@
+import {
+  addDoc,
+  collection,
+  doc,
+  getDoc,
+  onSnapshot,
+  query,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType } from './firebase';
+import {
+  BOOTSTRAP_ADMIN_EMAIL,
+  DEFAULT_APP_SETTINGS,
+  generateAmilId,
+  generateBszNo,
+  generateRegNo,
+} from './constants';
+
+export async function ensureUserProfile(firebaseUser, prodaList) {
+  const ref = doc(db, 'users', firebaseUser.uid);
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      return { id: snap.id, ...snap.data() };
+    }
+    const now = new Date().toISOString();
+    const isBootstrapAdmin =
+      (firebaseUser.email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+    const defaultProda = isBootstrapAdmin ? 'Prowil' : 'Pangkalpinang';
+    const profile = {
+      uid: firebaseUser.uid,
+      name: (firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Pengguna').slice(0, 120),
+      email: (firebaseUser.email || '').toLowerCase().slice(0, 180),
+      role: isBootstrapAdmin ? 'admin' : 'relawan',
+      amilId: generateAmilId(defaultProda, prodaList),
+      proda: defaultProda,
+      phone: '',
+      active: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await setDoc(ref, profile);
+    return { id: firebaseUser.uid, ...profile };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `users/${firebaseUser.uid}`);
+  }
+}
+
+export async function ensureAppSettings(userProfile) {
+  const ref = doc(db, 'app_settings', 'main');
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      return { ...DEFAULT_APP_SETTINGS, ...snap.data() };
+    }
+    if (userProfile?.role === 'admin') {
+      const now = new Date().toISOString();
+      const initial = {
+        ...DEFAULT_APP_SETTINGS,
+        updatedAt: now,
+        updatedBy: userProfile.name,
+      };
+      await setDoc(ref, initial);
+      return initial;
+    }
+    return DEFAULT_APP_SETTINGS;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, 'app_settings/main');
+  }
+}
+
+export function subscribeSettings(onData) {
+  const ref = doc(db, 'app_settings', 'main');
+  return onSnapshot(
+    ref,
+    (snap) => {
+      onData(snap.exists() ? { ...DEFAULT_APP_SETTINGS, ...snap.data() } : DEFAULT_APP_SETTINGS);
+    },
+    (err) => handleFirestoreError(err, OperationType.GET, 'app_settings/main')
+  );
+}
+
+export function subscribeUserProfile(uid, onData) {
+  const ref = doc(db, 'users', uid);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (snap.exists()) onData({ id: snap.id, ...snap.data() });
+    },
+    (err) => handleFirestoreError(err, OperationType.GET, `users/${uid}`)
+  );
+}
+
+export function subscribeAllUsers(onData) {
+  return onSnapshot(
+    collection(db, 'users'),
+    (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      list.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+      onData(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'users')
+  );
+}
+
+export function subscribeDonors(profile, onData) {
+  const isStaff = profile.role === 'admin' || profile.role === 'keuangan';
+  const q = isStaff
+    ? collection(db, 'donors')
+    : query(collection(db, 'donors'), where('ownerUid', '==', profile.uid));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      list.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+      onData(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'donors')
+  );
+}
+
+export function subscribeDonations(profile, onData) {
+  const isStaff = profile.role === 'admin' || profile.role === 'keuangan';
+  const q = isStaff
+    ? collection(db, 'donations')
+    : query(collection(db, 'donations'), where('amilUid', '==', profile.uid));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      onData(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'donations')
+  );
+}
+
+export function subscribePersonalDonorDonations(email, onData) {
+  if (!email) {
+    onData([]);
+    return () => {};
+  }
+  const q = query(collection(db, 'donations'), where('donorEmail', '==', email.toLowerCase()));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      onData(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'donations')
+  );
+}
+
+export function subscribeBankMutations(onData) {
+  return onSnapshot(
+    collection(db, 'bank_mutations'),
+    (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      list.sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
+      onData(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'bank_mutations')
+  );
+}
+
+export function subscribeAuditLogs(onData) {
+  return onSnapshot(
+    collection(db, 'audit_logs'),
+    (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      onData(list.slice(0, 100));
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'audit_logs')
+  );
+}
+
+export async function writeAuditLog({ action, entityType, entityId, regNo = '', actor, summary }) {
+  try {
+    await addDoc(collection(db, 'audit_logs'), {
+      action,
+      entityType,
+      entityId,
+      regNo,
+      actorUid: actor.uid,
+      actorName: actor.name,
+      actorRole: actor.role,
+      summary: summary.slice(0, 400),
+      createdAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, 'audit_logs');
+  }
+}
+
+export async function upsertDonorProfile(donorInput, actor) {
+  const cleanWa = String(donorInput.wa || '').replace(/\D/g, '').slice(0, 30);
+  const now = new Date().toISOString();
+  const docId = `${actor.uid}_${cleanWa || Date.now()}`;
+  const ref = doc(db, 'donors', docId);
+  try {
+    const existing = await getDoc(ref);
+    const mutableFields = {
+      name: donorInput.name.trim().slice(0, 120),
+      category: donorInput.category || 'Perorangan',
+      wa: cleanWa,
+      email: (donorInput.email || '').trim().toLowerCase().slice(0, 180),
+      npwp: (donorInput.npwp || '').trim().slice(0, 40),
+      address: (donorInput.address || '').trim().slice(0, 300),
+      updatedAt: now,
+    };
+    if (existing.exists()) {
+      await updateDoc(ref, mutableFields);
+    } else {
+      await setDoc(ref, {
+        ...mutableFields,
+        proda: actor.proda,
+        ownerUid: actor.uid,
+        createdAt: now,
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `donors/${docId}`);
+  }
+}
+
+export async function createDonationReport(payload, actor, settings) {
+  const now = new Date().toISOString();
+  const regNo = generateRegNo(actor.proda, settings.prodaList);
+  const items = payload.items.map((it) => ({
+    akad: it.akad,
+    segment: it.segment,
+    program: it.program,
+    amount: Number(it.amount),
+    note: (it.note || '').trim().slice(0, 200),
+  }));
+  const totalAmount = items.reduce((sum, i) => sum + i.amount, 0);
+
+  const docData = {
+    regNo,
+    amilUid: actor.uid,
+    amilId: actor.amilId,
+    amilName: actor.name,
+    proda: actor.proda,
+    donorName: payload.donor.name.trim().slice(0, 120),
+    donorCategory: payload.donor.category || 'Perorangan',
+    donorWa: String(payload.donor.wa || '').replace(/\D/g, '').slice(0, 30),
+    donorEmail: (payload.donor.email || '').trim().toLowerCase().slice(0, 180),
+    donorNpwp: (payload.donor.npwp || '').trim().slice(0, 40),
+    donorAddress: (payload.donor.address || '').trim().slice(0, 300),
+    senderAccountName: (payload.donor.senderAccountName || '').trim().slice(0, 120),
+    items,
+    totalAmount,
+    donationDate: payload.donationDate,
+    transferTime: payload.transferTime || '',
+    paymentMethod: payload.paymentMethod,
+    destinationAccount: payload.destinationAccount,
+    proofFileName: payload.proofFileName || '',
+    proofImageData: payload.proofImageData || '',
+    status: 'pending',
+    revisionCount: 0,
+    verifiedByUid: '',
+    verifiedByName: '',
+    verifiedAt: '',
+    rejectionReason: '',
+    bszNumber: '',
+    matchedMutationId: '',
+    history: [
+      {
+        at: now,
+        actor: actor.name,
+        note:
+          payload.paymentMethod === 'Cash'
+            ? 'Relawan terima tunai & lapor ke operator (PENDING)'
+            : 'Dilaporkan relawan (PENDING)',
+      },
+    ],
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  try {
+    const created = await addDoc(collection(db, 'donations'), docData);
+    await upsertDonorProfile(payload.donor, actor);
+    await writeAuditLog({
+      action: 'SUBMIT_DONATION',
+      entityType: 'donation',
+      entityId: created.id,
+      regNo,
+      actor,
+      summary: `Input ${payload.paymentMethod} ${regNo} · ${docData.donorName} (Rp ${totalAmount.toLocaleString('id-ID')})`,
+    });
+    return { id: created.id, ...docData };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, 'donations');
+  }
+}
+
+export async function reviseDonationReport(existing, payload, actor) {
+  const now = new Date().toISOString();
+  const items = payload.items.map((it) => ({
+    akad: it.akad,
+    segment: it.segment,
+    program: it.program,
+    amount: Number(it.amount),
+    note: (it.note || '').trim().slice(0, 200),
+  }));
+  const totalAmount = items.reduce((sum, i) => sum + i.amount, 0);
+  const nextRev = (Number(existing.revisionCount) || 0) + 1;
+
+  const updates = {
+    donorName: payload.donor.name.trim().slice(0, 120),
+    donorCategory: payload.donor.category || 'Perorangan',
+    donorWa: String(payload.donor.wa || '').replace(/\D/g, '').slice(0, 30),
+    donorEmail: (payload.donor.email || '').trim().toLowerCase().slice(0, 180),
+    donorNpwp: (payload.donor.npwp || '').trim().slice(0, 40),
+    donorAddress: (payload.donor.address || '').trim().slice(0, 300),
+    senderAccountName: (payload.donor.senderAccountName || '').trim().slice(0, 120),
+    items,
+    totalAmount,
+    donationDate: payload.donationDate,
+    transferTime: payload.transferTime || '',
+    paymentMethod: payload.paymentMethod,
+    destinationAccount: payload.destinationAccount,
+    proofFileName: payload.proofFileName || existing.proofFileName || '',
+    proofImageData: payload.proofImageData || existing.proofImageData || '',
+    status: 'pending',
+    revisionCount: nextRev,
+    rejectionReason: '',
+    verifiedByUid: '',
+    verifiedByName: '',
+    verifiedAt: '',
+    bszNumber: '',
+    matchedMutationId: '',
+    history: [
+      ...(existing.history || []),
+      { at: now, actor: actor.name, note: `Revisi ke-${nextRev} & unggah ulang (PENDING)` },
+    ],
+    updatedAt: now,
+  };
+
+  try {
+    await updateDoc(doc(db, 'donations', existing.id), updates);
+    await writeAuditLog({
+      action: 'REVISE_DONATION',
+      entityType: 'donation',
+      entityId: existing.id,
+      regNo: existing.regNo,
+      actor,
+      summary: `Revisi ke-${nextRev} untuk ${existing.regNo} (Rp ${totalAmount.toLocaleString('id-ID')})`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `donations/${existing.id}`);
+  }
+}
+
+export async function verifyDonationDecision(donation, isApproved, reason, actor, matchedMutation = null) {
+  const now = new Date().toISOString();
+  const bszNumber = isApproved ? generateBszNo() : '';
+
+  const updates = {
+    status: isApproved ? 'verified' : 'rejected',
+    verifiedByUid: actor.uid,
+    verifiedByName: actor.name,
+    verifiedAt: now,
+    rejectionReason: isApproved ? '' : String(reason || '').trim().slice(0, 400),
+    bszNumber,
+    matchedMutationId: isApproved && matchedMutation?.id ? matchedMutation.id : '',
+    history: [
+      ...(donation.history || []),
+      {
+        at: now,
+        actor: actor.name,
+        note: isApproved
+          ? `SAH (${bszNumber}) — data dikunci & siap kirim BSZ ke donatur`
+          : `DITOLAK — ${String(reason || '').trim()}`.slice(0, 400),
+      },
+    ],
+    updatedAt: now,
+  };
+
+  try {
+    await updateDoc(doc(db, 'donations', donation.id), updates);
+    if (isApproved && matchedMutation?.id && !matchedMutation.isLocal) {
+      await updateDoc(doc(db, 'bank_mutations', matchedMutation.id), {
+        matchedDonationId: donation.id,
+        matchedRegNo: donation.regNo,
+      });
+    }
+    await writeAuditLog({
+      action: isApproved ? 'VERIFY_DONATION' : 'REJECT_DONATION',
+      entityType: 'donation',
+      entityId: donation.id,
+      regNo: donation.regNo,
+      actor,
+      summary: isApproved
+        ? `SAH ${donation.regNo} (Rp ${Number(donation.totalAmount).toLocaleString('id-ID')}) · ${bszNumber}`
+        : `TOLAK ${donation.regNo} — ${String(reason || '').trim()}`,
+    });
+    return { bszNumber };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `donations/${donation.id}`);
+  }
+}
+
+export async function importBankMutationsToDb(rows, existingMutations, actor) {
+  const existingSet = new Set(existingMutations.map((m) => m.fingerprint));
+  const freshRows = rows.filter((r) => !existingSet.has(r.fingerprint));
+  if (freshRows.length === 0) {
+    return { added: 0, skippedDuplicates: rows.length };
+  }
+
+  const now = new Date().toISOString();
+  try {
+    // Batch write in chunks of 400
+    for (let i = 0; i < freshRows.length; i += 400) {
+      const batch = writeBatch(db);
+      for (const r of freshRows.slice(i, i + 400)) {
+        const ref = doc(collection(db, 'bank_mutations'));
+        batch.set(ref, {
+          bank: r.bank,
+          mutationDate: r.mutationDate,
+          amount: Number(r.amount),
+          description: r.description,
+          fingerprint: r.fingerprint,
+          matchedDonationId: '',
+          matchedRegNo: '',
+          uploadedByUid: actor.uid,
+          uploadedByName: actor.name,
+          uploadedAt: now,
+        });
+      }
+      await batch.commit();
+    }
+
+    await writeAuditLog({
+      action: 'IMPORT_CSV',
+      entityType: 'bank_mutations',
+      entityId: freshRows[0].bank,
+      actor,
+      summary: `Impor CSV mutasi ${freshRows[0].bank}: ${freshRows.length} baris kredit baru (${rows.length - freshRows.length} duplikat dilewati)`,
+    });
+
+    return { added: freshRows.length, skippedDuplicates: rows.length - freshRows.length };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'bank_mutations');
+  }
+}
+
+export async function saveAppSettings(nextSettings, actor) {
+  const now = new Date().toISOString();
+  const payload = {
+    ...nextSettings,
+    targetAmount: Number(nextSettings.targetAmount) || 6000000,
+    zakatFitrahPerJiwa: Number(nextSettings.zakatFitrahPerJiwa) || 45000,
+    nisabEmas: Number(nextSettings.nisabEmas) || 119000000,
+    updatedAt: now,
+    updatedBy: actor.name,
+  };
+  try {
+    await setDoc(doc(db, 'app_settings', 'main'), payload);
+    await writeAuditLog({
+      action: 'UPDATE_SETTINGS',
+      entityType: 'app_settings',
+      entityId: 'main',
+      actor,
+      summary: `Perbarui Master Data · Target Rp ${payload.targetAmount.toLocaleString('id-ID')} · Periode ${payload.periodLabel}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'app_settings/main');
+  }
+}
+
+export async function updateUserByAdmin(targetUser, updates, actor) {
+  const now = new Date().toISOString();
+  const payload = {
+    name: updates.name.trim().slice(0, 120),
+    role: updates.role,
+    proda: updates.proda,
+    amilId: updates.amilId.trim().slice(0, 40),
+    active: Boolean(updates.active),
+    updatedAt: now,
+  };
+  try {
+    await updateDoc(doc(db, 'users', targetUser.uid), payload);
+    await writeAuditLog({
+      action: 'UPDATE_USER',
+      entityType: 'user',
+      entityId: targetUser.uid,
+      actor,
+      summary: `Ubah akun ${targetUser.email}: role=${payload.role}, proda=${payload.proda}, aktif=${payload.active ? 'ya' : 'tidak'}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${targetUser.uid}`);
+  }
+}
+
+export async function updateOwnPhoneAndName(uid, { name, phone }) {
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      name: name.trim().slice(0, 120),
+      phone: String(phone || '').replace(/\D/g, '').slice(0, 30),
+      updatedAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+  }
+}

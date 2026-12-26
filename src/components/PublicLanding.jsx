@@ -1,0 +1,302 @@
+import React, { useState } from 'react';
+import {
+  Calculator,
+  Check,
+  Copy,
+  ExternalLink,
+  HeartHandshake,
+  LogIn,
+  ShieldCheck,
+  Sparkles,
+} from 'lucide-react';
+import { DEFAULT_APP_SETTINGS, rp } from '../lib/constants';
+import { getStandaloneUrl, isEmbeddedPreview } from '../lib/firebase';
+
+export default function PublicLanding({ settings, onSignIn, authState }) {
+  const cfg = settings || DEFAULT_APP_SETTINGS;
+  const [calcTab, setCalcTab] = useState('profesi');
+  const [income, setIncome] = useState('8000000');
+  const [wealth, setWealth] = useState('150000000');
+  const [souls, setSouls] = useState('4');
+  const [copiedAcc, setCopiedAcc] = useState('');
+
+  const embedded = isEmbeddedPreview();
+  const standaloneUrl = getStandaloneUrl();
+
+  const zakatProfesi = Math.round((Number(income) || 0) * 0.025);
+  const nisabBulanan = Math.round((cfg.nisabEmas || 119000000) / 12);
+  const profesiWajib = (Number(income) || 0) >= nisabBulanan;
+
+  const zakatMaal = Math.round((Number(wealth) || 0) * 0.025);
+  const maalWajib = (Number(wealth) || 0) >= (cfg.nisabEmas || 119000000);
+
+  const zakatFitrah = (Number(souls) || 0) * (cfg.zakatFitrahPerJiwa || 45000);
+
+  const copyAccount = async (num) => {
+    try {
+      await navigator.clipboard.writeText(num);
+      setCopiedAcc(num);
+      setTimeout(() => setCopiedAcc(''), 2000);
+    } catch {
+      // Clipboard may be unavailable on non-HTTPS previews
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      {/* Top Navbar */}
+      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-slate-200">
+        <div className="max-w-5xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white font-bold grid place-items-center shadow-sm shrink-0">
+              Y
+            </div>
+            <div className="min-w-0">
+              <div className="font-bold text-slate-900 leading-tight truncate">YAKESMA ZISWAF</div>
+              <div className="text-xs text-slate-500 truncate">Wilayah Kepulauan Bangka Belitung</div>
+            </div>
+          </div>
+          <button
+            onClick={onSignIn}
+            disabled={authState.loading}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm font-semibold shadow-sm transition shrink-0 disabled:opacity-60"
+          >
+            <LogIn className="w-4 h-4" />
+            <span>{authState.loading ? 'Memuat...' : 'Masuk'}</span>
+          </button>
+        </div>
+      </header>
+
+      <main className="max-w-5xl mx-auto px-4 py-6 sm:py-10 space-y-6">
+        {/* Hero */}
+        <section className="rounded-3xl bg-gradient-to-br from-emerald-700 via-emerald-600 to-teal-700 text-white p-6 sm:p-8 shadow-sm">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-xs font-medium mb-4">
+            <ShieldCheck className="w-3.5 h-3.5" />
+            Transparan · Terverifikasi · Bukti Setor Zakat (BSZ) Otomatis
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-bold leading-tight max-w-2xl">
+            Sistem Pencatatan & Verifikasi Zakat, Infak, Wakaf, dan Sedekah YAKESMA Babel
+          </h1>
+          <p className="text-emerald-50 text-sm sm:text-base mt-3 max-w-2xl leading-relaxed">
+            Memudahkan Relawan Amil 7 Kab/Kota Bangka Belitung melaporkan donasi transfer maupun tunai, Operator Keuangan memverifikasi mutasi rekening koran, serta Donatur memantau status dan mengunduh BSZ.
+          </p>
+
+          <div className="mt-6 flex flex-wrap items-center gap-3">
+            <button
+              onClick={onSignIn}
+              disabled={authState.loading}
+              className="inline-flex items-center gap-2.5 px-5 py-3 rounded-xl bg-white text-emerald-800 hover:bg-emerald-50 font-semibold text-sm shadow-sm transition disabled:opacity-60"
+            >
+              <LogIn className="w-4 h-4" />
+              Masuk dengan Google (Relawan / Operator / Donatur)
+            </button>
+            {(embedded || authState.needsStandalone) && (
+              <a
+                href={standaloneUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold text-sm transition"
+              >
+                <ExternalLink className="w-4 h-4" />
+                Open in Browser to Sign In
+              </a>
+            )}
+          </div>
+
+          {authState.error && (
+            <div
+              role="alert"
+              className="mt-4 rounded-xl bg-rose-950/40 border border-rose-300/40 px-4 py-3 text-xs text-rose-100 space-y-2"
+            >
+              <div>{authState.error}</div>
+              {authState.needsStandalone && (
+                <a
+                  href={standaloneUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 underline font-semibold text-white"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Buka di tab browser baru untuk Masuk dengan Google
+                </a>
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* 4 Segmen Dana */}
+        <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {[
+            { title: 'Zakat', desc: 'Maal, Profesi & Fitrah', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+            { title: 'Infak & Sedekah', desc: 'Umum, Yatim, Dai & Palestina', cls: 'bg-sky-50 text-sky-700 border-sky-200' },
+            { title: 'Wakaf', desc: 'Wakaf Uang & Produktif', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+            { title: 'DSKL & Fidyah', desc: 'Fidyah & Sosial Keagamaan', cls: 'bg-violet-50 text-violet-700 border-violet-200' },
+          ].map((item) => (
+            <div key={item.title} className={`rounded-2xl border p-4 ${item.cls}`}>
+              <div className="font-bold text-sm">{item.title}</div>
+              <div className="text-xs opacity-80 mt-1">{item.desc}</div>
+            </div>
+          ))}
+        </section>
+
+        <div className="grid md:grid-cols-2 gap-5 items-start">
+          {/* Kalkulator Zakat */}
+          <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
+            <div className="flex items-center gap-2">
+              <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 grid place-items-center">
+                <Calculator className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="font-bold text-base">Kalkulator Zakat Cepat</h2>
+                <p className="text-xs text-slate-500">Hitung perkiraan zakat Anda sebelum menunaikan</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-xl text-xs font-semibold">
+              {[
+                ['profesi', 'Profesi'],
+                ['maal', 'Maal'],
+                ['fitrah', 'Fitrah'],
+              ].map(([k, label]) => (
+                <button
+                  key={k}
+                  onClick={() => setCalcTab(k)}
+                  className={`py-2 rounded-lg transition ${
+                    calcTab === k ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {calcTab === 'profesi' && (
+              <div className="space-y-3">
+                <label className="block">
+                  <span className="text-xs font-medium text-slate-600">Penghasilan bersih per bulan (Rp)</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={income}
+                    onChange={(e) => setIncome(e.target.value.replace(/\D/g, ''))}
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base font-semibold tabular-nums focus:outline-none focus:border-emerald-600"
+                  />
+                </label>
+                <div className="rounded-xl bg-emerald-50 border border-emerald-100 p-3.5">
+                  <div className="text-xs text-emerald-700">Perkiraan Zakat Profesi (2,5%)</div>
+                  <div className="text-2xl font-bold text-emerald-800 tabular-nums mt-0.5">{rp(zakatProfesi)}</div>
+                  <div className="text-xs text-slate-600 mt-1">
+                    {profesiWajib
+                      ? `Melebihi nisab bulanan (${rp(nisabBulanan)}) — Wajib Zakat.`
+                      : `Di bawah nisab bulanan (${rp(nisabBulanan)}) — Dapat diniatkan sebagai Infak/Sedekah.`}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {calcTab === 'maal' && (
+              <div className="space-y-3">
+                <label className="block">
+                  <span className="text-xs font-medium text-slate-600">Total harta simpanan 1 tahun / haul (Rp)</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={wealth}
+                    onChange={(e) => setWealth(e.target.value.replace(/\D/g, ''))}
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base font-semibold tabular-nums focus:outline-none focus:border-emerald-600"
+                  />
+                </label>
+                <div className="rounded-xl bg-emerald-50 border border-emerald-100 p-3.5">
+                  <div className="text-xs text-emerald-700">Perkiraan Zakat Maal (2,5%)</div>
+                  <div className="text-2xl font-bold text-emerald-800 tabular-nums mt-0.5">{rp(zakatMaal)}</div>
+                  <div className="text-xs text-slate-600 mt-1">
+                    {maalWajib
+                      ? `Mencapai nisab 85 gr emas (${rp(cfg.nisabEmas)}) — Wajib Zakat.`
+                      : `Belum mencapai nisab (${rp(cfg.nisabEmas)}) — Dapat ditunaikan sebagai Infak/Sedekah.`}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {calcTab === 'fitrah' && (
+              <div className="space-y-3">
+                <label className="block">
+                  <span className="text-xs font-medium text-slate-600">Jumlah jiwa dalam keluarga</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={souls}
+                    onChange={(e) => setSouls(e.target.value.replace(/\D/g, ''))}
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base font-semibold tabular-nums focus:outline-none focus:border-emerald-600"
+                  />
+                </label>
+                <div className="rounded-xl bg-emerald-50 border border-emerald-100 p-3.5">
+                  <div className="text-xs text-emerald-700">
+                    Total Zakat Fitrah ({rp(cfg.zakatFitrahPerJiwa)} / jiwa)
+                  </div>
+                  <div className="text-2xl font-bold text-emerald-800 tabular-nums mt-0.5">{rp(zakatFitrah)}</div>
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Rekening Resmi & Panduan Peran */}
+          <div className="space-y-5">
+            <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-3">
+              <div className="flex items-center gap-2">
+                <div className="w-9 h-9 rounded-xl bg-sky-50 text-sky-700 grid place-items-center">
+                  <HeartHandshake className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="font-bold text-base">Rekening Resmi YAKESMA</h2>
+                  <p className="text-xs text-slate-500">Salin nomor rekening untuk transfer donasi</p>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {(cfg.bankAccounts || []).map((acc) => (
+                  <div
+                    key={`${acc.bank}-${acc.accountNumber}`}
+                    className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-bold text-sm text-slate-900">{acc.bank}</div>
+                      <div className="text-sm font-mono text-slate-700 truncate">{acc.accountNumber}</div>
+                      <div className="text-xs text-slate-500 truncate">a.n. {acc.accountHolder}</div>
+                    </div>
+                    <button
+                      onClick={() => copyAccount(acc.accountNumber)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold shrink-0"
+                    >
+                      {copiedAcc === acc.accountNumber ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-600" /> Disalin
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" /> Salin
+                        </>
+                      )}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-2.5">
+              <div className="flex items-center gap-2 font-bold text-sm text-slate-900">
+                <Sparkles className="w-4 h-4 text-emerald-600" />
+                Alur Pencatatan Otomatis
+              </div>
+              <ol className="list-decimal pl-5 space-y-1.5 text-xs sm:text-sm text-slate-600">
+                <li>Relawan Amil melapor donasi transfer maupun tunai langsung dari HP (status <b>PENDING</b>).</li>
+                <li>Operator Keuangan mencocokkan mutasi CSV bank atau serah terima tunai lalu klik <b>SAH</b>.</li>
+                <li>BSZ PDF terbit otomatis, siap dikirim ke WhatsApp donatur, dan capaian target Rp 6 juta langsung terbarui.</li>
+              </ol>
+            </section>
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}

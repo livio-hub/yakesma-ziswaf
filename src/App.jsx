@@ -1,0 +1,519 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
+import {
+  BarChart3,
+  CheckCircle2,
+  ClipboardList,
+  FileSpreadsheet,
+  FileText,
+  Home,
+  LogOut,
+  PlusCircle,
+  Settings,
+  Target,
+  User,
+  Users,
+} from 'lucide-react';
+import { DEFAULT_APP_SETTINGS, ROLE_META } from './lib/constants';
+import { auth, logoutUser, signInWithGoogle } from './lib/firebase';
+import {
+  ensureAppSettings,
+  ensureUserProfile,
+  subscribeAllUsers,
+  subscribeAuditLogs,
+  subscribeBankMutations,
+  subscribeDonations,
+  subscribeDonors,
+  subscribePersonalDonorDonations,
+  subscribeSettings,
+  subscribeUserProfile,
+} from './lib/dataService';
+import PublicLanding from './components/PublicLanding';
+import RelawanPortal from './components/RelawanPortal';
+import OperatorPortal from './components/OperatorPortal';
+import AdminPortal from './components/AdminPortal';
+import DonationDetailSheet from './components/DonationDetailSheet';
+
+const WORKSPACE_TABS = {
+  relawan: [
+    { key: 'beranda', label: 'Beranda', icon: Home },
+    { key: 'input', label: 'Input Donasi', icon: PlusCircle },
+    { key: 'riwayat', label: 'Riwayat', icon: ClipboardList },
+    { key: 'profil', label: 'Profil', icon: User },
+  ],
+  keuangan: [
+    { key: 'antrean', label: 'Antrean', icon: CheckCircle2 },
+    { key: 'mutasi', label: 'Mutasi CSV', icon: FileSpreadsheet },
+    { key: 'riwayat', label: 'Riwayat', icon: ClipboardList },
+  ],
+  admin: [
+    { key: 'dashboard', label: 'Dashboard', icon: BarChart3 },
+    { key: 'target', label: 'Target', icon: Target },
+    { key: 'pengguna', label: 'Pengguna', icon: Users },
+    { key: 'laporan', label: 'Laporan', icon: FileText },
+    { key: 'master', label: 'Master', icon: Settings },
+  ],
+};
+
+export default function App() {
+  const [authReady, setAuthReady] = useState(false);
+  const [fbUser, setFbUser] = useState(null);
+  const [authState, setAuthState] = useState({ loading: false, error: '', needsStandalone: false });
+
+  const [profile, setProfile] = useState(null);
+  const [settings, setSettings] = useState(DEFAULT_APP_SETTINGS);
+  const [users, setUsers] = useState([]);
+  const [donors, setDonors] = useState([]);
+  const [donations, setDonations] = useState([]);
+  const [personalDonorDonations, setPersonalDonorDonations] = useState([]);
+  const [dbMutations, setDbMutations] = useState([]);
+  const [localMutations, setLocalMutations] = useState([]);
+  const [auditLogs, setAuditLogs] = useState([]);
+
+  const [activeWorkspace, setActiveWorkspace] = useState('relawan');
+  const [activeTab, setActiveTab] = useState('beranda');
+  const [initialPay, setInitialPay] = useState('Transfer');
+  const [editDonation, setEditDonation] = useState(null);
+  const [selectedDetail, setSelectedDetail] = useState(null); // { donation, matchedInfo }
+  const [toastMsg, setToastMsg] = useState('');
+  const [appError, setAppError] = useState('');
+
+  const showToast = (msg) => {
+    setToastMsg(msg);
+    clearTimeout(window.__yakesmaToastTimer);
+    window.__yakesmaToastTimer = setTimeout(() => setToastMsg(''), 3400);
+  };
+
+  // Auth listener & initial profile bootstrap (NO Firestore reads before user signs in)
+  useEffect(() => {
+    let unsubProfile = null;
+    let unsubSettings = null;
+    const unsubAuth = onAuthStateChanged(auth, async (user) => {
+      unsubProfile?.();
+      unsubSettings?.();
+      unsubProfile = null;
+      unsubSettings = null;
+
+      setFbUser(user);
+      setAppError('');
+
+      if (!user) {
+        setProfile(null);
+        setUsers([]);
+        setDonors([]);
+        setDonations([]);
+        setPersonalDonorDonations([]);
+        setDbMutations([]);
+        setAuditLogs([]);
+        setAuthReady(true);
+        return;
+      }
+
+      try {
+        const ensured = await ensureUserProfile(user, DEFAULT_APP_SETTINGS.prodaList);
+        const initialSettings = await ensureAppSettings(ensured);
+        setProfile(ensured);
+        setSettings(initialSettings);
+
+        const defaultWs = ensured.role === 'admin' ? 'admin' : ensured.role === 'keuangan' ? 'keuangan' : 'relawan';
+        setActiveWorkspace(defaultWs);
+        setActiveTab(WORKSPACE_TABS[defaultWs][0].key);
+
+        unsubProfile = subscribeUserProfile(user.uid, (p) => setProfile(p));
+        unsubSettings = subscribeSettings((s) => setSettings(s));
+      } catch (err) {
+        setAppError(err.message || 'Gagal memuat profil pengguna.');
+      } finally {
+        setAuthReady(true);
+      }
+    });
+
+    return () => {
+      unsubAuth();
+      unsubProfile?.();
+      unsubSettings?.();
+    };
+  }, []);
+
+  // Role-scoped Firestore subscriptions (strictly gated on resolved active profile)
+  useEffect(() => {
+    if (!profile || profile.active === false) return undefined;
+    const unsubs = [];
+
+    try {
+      unsubs.push(subscribeDonors(profile, setDonors));
+      unsubs.push(subscribeDonations(profile, setDonations));
+      unsubs.push(subscribePersonalDonorDonations(profile.email, setPersonalDonorDonations));
+
+      if (profile.role === 'keuangan' || profile.role === 'admin') {
+        unsubs.push(subscribeBankMutations(setDbMutations));
+        unsubs.push(subscribeAuditLogs(setAuditLogs));
+      }
+      if (profile.role === 'admin') {
+        unsubs.push(subscribeAllUsers(setUsers));
+      }
+    } catch (err) {
+      setAppError(err.message || 'Gagal menyinkronkan data.');
+    }
+
+    return () => {
+      unsubs.forEach((u) => u?.());
+    };
+  }, [profile?.uid, profile?.role, profile?.email, profile?.active]);
+
+  const handleSignIn = async () => {
+    setAuthState({ loading: true, error: '', needsStandalone: false });
+    const res = await signInWithGoogle();
+    if (res.redirectedToLocalhost) return;
+    if (res.error) {
+      setAuthState({
+        loading: false,
+        error:
+          res.code === 'auth/popup-blocked'
+            ? 'Popup masuk diblokir browser. Buka aplikasi di tab browser baru untuk masuk dengan Google.'
+            : res.code === 'auth/unauthorized-domain'
+            ? 'Domain ini belum diotorisasi atau masih propagasi (~60 detik). Muat ulang halaman atau buka URL utama.'
+            : res.error.message || 'Gagal masuk dengan Google.',
+        needsStandalone: Boolean(res.needsStandalone),
+      });
+    } else {
+      setAuthState({ loading: false, error: '', needsStandalone: false });
+    }
+  };
+
+  const handleLogout = async () => {
+    await logoutUser();
+    setSelectedDetail(null);
+    setEditDonation(null);
+    showToast('Anda telah keluar.');
+  };
+
+  const allowedWorkspaces = useMemo(() => {
+    if (!profile) return [];
+    if (profile.role === 'admin') return ['admin', 'keuangan', 'relawan'];
+    if (profile.role === 'keuangan') return ['keuangan', 'relawan'];
+    return ['relawan'];
+  }, [profile]);
+
+  const switchWorkspace = (ws) => {
+    setActiveWorkspace(ws);
+    setActiveTab(WORKSPACE_TABS[ws][0].key);
+    setEditDonation(null);
+  };
+
+  const myDonations = useMemo(
+    () => donations.filter((d) => d.amilUid === profile?.uid),
+    [donations, profile?.uid]
+  );
+
+  const pendingBadgeCount = useMemo(
+    () => donations.filter((d) => d.status === 'pending').length,
+    [donations]
+  );
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-slate-50 grid place-items-center p-6">
+        <div className="text-center space-y-2">
+          <div className="w-12 h-12 mx-auto rounded-2xl bg-emerald-600 text-white font-bold text-xl grid place-items-center animate-pulse">
+            Y
+          </div>
+          <div className="text-sm font-semibold text-slate-600">Memuat YAKESMA ZISWAF...</div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!fbUser || !profile) {
+    return <PublicLanding settings={settings} onSignIn={handleSignIn} authState={authState} />;
+  }
+
+  if (profile.active === false) {
+    return (
+      <div className="min-h-screen bg-slate-50 grid place-items-center p-6">
+        <div className="max-w-sm w-full bg-white border border-slate-200 rounded-2xl p-6 text-center space-y-3 shadow-xs">
+          <div className="font-bold text-lg text-slate-900">Akun Dinonaktifkan</div>
+          <p className="text-sm text-slate-600">
+            Akun <b>{profile.email}</b> sedang dinonaktifkan oleh Admin YAKESMA. Hubungi pengurus wilayah untuk mengaktifkan kembali.
+          </p>
+          <button
+            onClick={handleLogout}
+            className="w-full py-2.5 rounded-xl bg-slate-900 text-white text-sm font-semibold"
+          >
+            Keluar
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const tabs = WORKSPACE_TABS[activeWorkspace] || WORKSPACE_TABS.relawan;
+  const roleMeta = ROLE_META[profile.role] || ROLE_META.relawan;
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col lg:flex-row">
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-slate-200 p-4 justify-between">
+        <div className="space-y-5">
+          <div className="flex items-center gap-2.5 px-1">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white font-bold grid place-items-center shrink-0">
+              Y
+            </div>
+            <div className="min-w-0">
+              <div className="font-bold text-sm leading-tight truncate">YAKESMA ZISWAF</div>
+              <div className="text-[11px] text-slate-500 truncate">Bangka Belitung</div>
+            </div>
+          </div>
+
+          {allowedWorkspaces.length > 1 && (
+            <div className="space-y-1">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-2">
+                Portal Kerja
+              </div>
+              <div className="grid gap-1">
+                {allowedWorkspaces.map((ws) => (
+                  <button
+                    key={ws}
+                    onClick={() => switchWorkspace(ws)}
+                    className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold transition flex items-center justify-between ${
+                      activeWorkspace === ws
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : 'text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <span>
+                      {ws === 'admin'
+                        ? 'Admin & Pimpinan'
+                        : ws === 'keuangan'
+                        ? 'Operator Keuangan'
+                        : 'Relawan Amil'}
+                    </span>
+                    {ws === 'keuangan' && pendingBadgeCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px]">
+                        {pendingBadgeCount}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-1">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-2">Menu</div>
+            {tabs.map((t) => {
+              const Icon = t.icon;
+              return (
+                <button
+                  key={t.key}
+                  onClick={() => setActiveTab(t.key)}
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
+                    activeTab === t.key
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Icon className="w-4 h-4" />
+                    {t.label}
+                  </span>
+                  {t.key === 'antrean' && pendingBadgeCount > 0 && (
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] ${
+                        activeTab === t.key ? 'bg-white text-emerald-700' : 'bg-rose-600 text-white'
+                      }`}
+                    >
+                      {pendingBadgeCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="pt-4 border-t border-slate-200 space-y-2.5">
+          <div className="px-1">
+            <div className="font-bold text-xs text-slate-900 truncate">{profile.name}</div>
+            <div className="text-[11px] text-slate-500 truncate">
+              {profile.amilId} · Proda {profile.proda}
+            </div>
+            <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${roleMeta.badgeClass}`}>
+              {roleMeta.label}
+            </span>
+          </div>
+          <button
+            onClick={handleLogout}
+            className="w-full py-2 px-3 rounded-xl border border-slate-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 text-xs font-semibold text-slate-600 inline-flex items-center justify-center gap-1.5 transition"
+          >
+            <LogOut className="w-3.5 h-3.5" /> Keluar
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <div className="flex-1 lg:pl-64 flex flex-col min-h-screen">
+        {/* Mobile Header */}
+        <header className="lg:hidden sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-4 py-3 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white font-bold text-sm grid place-items-center shrink-0">
+                Y
+              </div>
+              <div className="min-w-0">
+                <div className="font-bold text-sm leading-tight truncate">YAKESMA ZISWAF</div>
+                <div className="text-[11px] text-slate-500 truncate">
+                  {profile.name} · Proda {profile.proda}
+                </div>
+              </div>
+            </div>
+            <button
+              onClick={handleLogout}
+              className="w-8 h-8 rounded-full border border-slate-200 text-slate-600 grid place-items-center shrink-0"
+              aria-label="Keluar"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+
+          {allowedWorkspaces.length > 1 && (
+            <div className="flex gap-1 bg-slate-100 p-1 rounded-xl text-xs font-semibold">
+              {allowedWorkspaces.map((ws) => (
+                <button
+                  key={ws}
+                  onClick={() => switchWorkspace(ws)}
+                  className={`flex-1 py-1.5 px-2 rounded-lg transition truncate ${
+                    activeWorkspace === ws ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  {ws === 'admin' ? 'Admin' : ws === 'keuangan' ? `Operator${pendingBadgeCount ? ` (${pendingBadgeCount})` : ''}` : 'Relawan'}
+                </button>
+              ))}
+            </div>
+          )}
+        </header>
+
+        {/* Page Body */}
+        <main className="flex-1 max-w-4xl w-full mx-auto px-4 py-5 pb-24 lg:pb-8">
+          {appError && (
+            <div role="alert" className="mb-4 rounded-2xl bg-rose-50 border border-rose-200 p-3.5 text-xs text-rose-800 break-words">
+              {appError}
+            </div>
+          )}
+
+          {activeWorkspace === 'relawan' && (
+            <RelawanPortal
+              activeTab={activeTab}
+              profile={profile}
+              settings={settings}
+              donors={donors}
+              myDonations={myDonations}
+              personalDonorDonations={personalDonorDonations}
+              editDonation={editDonation}
+              initialPay={initialPay}
+              onStartNew={(pay) => {
+                setEditDonation(null);
+                setInitialPay(pay);
+                setActiveTab('input');
+              }}
+              onClearEdit={() => setEditDonation(null)}
+              onNavigateTab={setActiveTab}
+              onSelectDonation={(donation, matchedInfo) => setSelectedDetail({ donation, matchedInfo })}
+              onLogout={handleLogout}
+              showToast={showToast}
+            />
+          )}
+
+          {activeWorkspace === 'keuangan' && (
+            <OperatorPortal
+              activeTab={activeTab}
+              profile={profile}
+              settings={settings}
+              donations={donations}
+              dbMutations={dbMutations}
+              localMutations={localMutations}
+              setLocalMutations={setLocalMutations}
+              onSelectDonation={(donation, matchedInfo) => setSelectedDetail({ donation, matchedInfo })}
+              showToast={showToast}
+            />
+          )}
+
+          {activeWorkspace === 'admin' && (
+            <AdminPortal
+              activeTab={activeTab}
+              profile={profile}
+              settings={settings}
+              users={users}
+              donations={donations}
+              auditLogs={auditLogs}
+              showToast={showToast}
+            />
+          )}
+        </main>
+
+        {/* Mobile Bottom Navigation */}
+        <nav
+          className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 safe-pb grid"
+          style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
+        >
+          {tabs.map((t) => {
+            const Icon = t.icon;
+            const active = activeTab === t.key;
+            return (
+              <button
+                key={t.key}
+                onClick={() => {
+                  if (t.key === 'input' && activeTab !== 'input') {
+                    setEditDonation(null);
+                  }
+                  setActiveTab(t.key);
+                }}
+                className={`relative py-2.5 flex flex-col items-center gap-0.5 text-[11px] font-semibold ${
+                  active ? 'text-emerald-700' : 'text-slate-500'
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                <span className="truncate max-w-full px-1">{t.label}</span>
+                {t.key === 'antrean' && pendingBadgeCount > 0 && (
+                  <span className="absolute top-1.5 right-1/4 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[10px] grid place-items-center">
+                    {pendingBadgeCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      {/* Donation Detail Modal / Sheet */}
+      {selectedDetail && (
+        <DonationDetailSheet
+          donation={donations.find((d) => d.id === selectedDetail.donation.id) || selectedDetail.donation}
+          profile={profile}
+          canVerify={
+            activeWorkspace === 'keuangan' &&
+            (profile.role === 'keuangan' || profile.role === 'admin')
+          }
+          matchedInfo={selectedDetail.matchedInfo}
+          onClose={() => setSelectedDetail(null)}
+          onStartRevision={(d) => {
+            setSelectedDetail(null);
+            setEditDonation(d);
+            setActiveWorkspace('relawan');
+            setActiveTab('input');
+          }}
+          showToast={showToast}
+        />
+      )}
+
+      {/* Toast */}
+      {toastMsg && (
+        <div className="fixed left-4 right-4 sm:left-auto sm:right-6 bottom-20 lg:bottom-6 z-50 sm:max-w-sm">
+          <div className="bg-slate-900 text-white text-xs sm:text-sm font-medium rounded-2xl px-4 py-3 shadow-lg">
+            {toastMsg}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

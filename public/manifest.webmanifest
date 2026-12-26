@@ -1,0 +1,18 @@
+{
+  "name": "YAKESMA ZISWAF Bangka Belitung",
+  "short_name": "YAKESMA",
+  "description": "Sistem Pencatatan, Verifikasi, dan Monitoring Target ZISWAF YAKESMA Kepulauan Bangka Belitung",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#047857",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
