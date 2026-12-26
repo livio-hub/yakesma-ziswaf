@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Building2,
   Check,
   Download,
   Plus,
@@ -10,10 +11,13 @@ import {
 import {
   BOOTSTRAP_ADMIN_EMAIL,
   DEFAULT_AKAD_CATALOG,
+  DEFAULT_BANK_ACCOUNTS,
   ROLE_META,
   SEGMENTS,
   evaluateTarget,
   fmtDateTime,
+  formatBankAccountValue,
+  matchBankAccountForDonation,
   rp,
 } from '../lib/constants';
 import { downloadCsvReport } from '../lib/csvParser';
@@ -38,13 +42,22 @@ export default function AdminPortal({
   auditLogs,
   showToast,
 }) {
+  const [selectedAccountKey, setSelectedAccountKey] = useState('ALL');
   const [targetFilter, setTargetFilter] = useState('Semua');
   const [editingUser, setEditingUser] = useState(null);
   const [savingUser, setSavingUser] = useState(false);
 
   // Master data state
   const [draft, setDraft] = useState(() => ({ ...settings }));
-  const [newBank, setNewBank] = useState({ bank: '', accountNumber: '', accountHolder: 'YAKESMA Bangka Belitung' });
+  useEffect(() => {
+    setDraft({ ...settings });
+  }, [settings]);
+  const [newBank, setNewBank] = useState({
+    bank: '',
+    accountNumber: '',
+    accountHolder: 'YAKESMA Bangka Belitung',
+    cluster: 'Umum',
+  });
   const [newAkad, setNewAkad] = useState({ name: '', segment: 'Infak/Sedekah', defaultProgram: 'Umum' });
   const [savingSettings, setSavingSettings] = useState(false);
 
@@ -53,14 +66,97 @@ export default function AdminPortal({
     [donations]
   );
 
-  const pendingCount = useMemo(
-    () => donations.filter((d) => d.status === 'pending').length,
+  const pendingDonations = useMemo(
+    () => donations.filter((d) => d.status === 'pending'),
     [donations]
   );
+
+  const pendingCount = pendingDonations.length;
 
   const totalVerified = useMemo(
     () => verifiedDonations.reduce((sum, d) => sum + (Number(d.totalAmount) || 0), 0),
     [verifiedDonations]
+  );
+
+  // Per-Rekening Breakdown (Total & Masing-masing Rekening + Tunai)
+  const accountStats = useMemo(() => {
+    const accounts = settings.bankAccounts || DEFAULT_BANK_ACCOUNTS;
+    const buckets = accounts.map((acc) => {
+      const key = formatBankAccountValue(acc);
+      return {
+        key,
+        label: acc.bank,
+        accountNumber: acc.accountNumber || '-',
+        accountHolder: acc.accountHolder || '-',
+        cluster: acc.cluster === 'Salimah' ? 'Salimah' : 'Umum',
+        total: 0,
+        txCount: 0,
+        pendingTotal: 0,
+        pendingCount: 0,
+      };
+    });
+
+    const cashBucket = {
+      key: '__cash_operator__',
+      label: 'Tunai (Serah Terima Operator)',
+      accountNumber: 'Kas Tunai',
+      accountHolder: 'Operator Keuangan',
+      cluster: 'Umum',
+      total: 0,
+      txCount: 0,
+      pendingTotal: 0,
+      pendingCount: 0,
+    };
+
+    const otherBucket = {
+      key: '__other__',
+      label: 'Rekening Lainnya',
+      accountNumber: '-',
+      accountHolder: 'Lainnya',
+      cluster: 'Umum',
+      total: 0,
+      txCount: 0,
+      pendingTotal: 0,
+      pendingCount: 0,
+    };
+
+    const byKey = new Map(buckets.map((b) => [b.key, b]));
+    byKey.set('__cash_operator__', cashBucket);
+    byKey.set('__other__', otherBucket);
+
+    verifiedDonations.forEach((d) => {
+      const k = matchBankAccountForDonation(d, accounts);
+      const bucket = byKey.get(k) || otherBucket;
+      bucket.total += Number(d.totalAmount) || 0;
+      bucket.txCount += 1;
+    });
+
+    pendingDonations.forEach((d) => {
+      const k = matchBankAccountForDonation(d, accounts);
+      const bucket = byKey.get(k) || otherBucket;
+      bucket.pendingTotal += Number(d.totalAmount) || 0;
+      bucket.pendingCount += 1;
+    });
+
+    const list = [...buckets, cashBucket];
+    if (otherBucket.txCount > 0 || otherBucket.pendingCount > 0) {
+      list.push(otherBucket);
+    }
+    const max = Math.max(...list.map((b) => b.total), 1);
+    return { list, max, byKey };
+  }, [settings.bankAccounts, verifiedDonations, pendingDonations]);
+
+  const scopedVerifiedDonations = useMemo(() => {
+    if (selectedAccountKey === 'ALL') return verifiedDonations;
+    const accounts = settings.bankAccounts || DEFAULT_BANK_ACCOUNTS;
+    return verifiedDonations.filter(
+      (d) => matchBankAccountForDonation(d, accounts) === selectedAccountKey
+    );
+  }, [verifiedDonations, selectedAccountKey, settings.bankAccounts]);
+
+  const scopedTotalVerified = useMemo(
+    () => scopedVerifiedDonations.reduce((sum, d) => sum + (Number(d.totalAmount) || 0), 0),
+    [scopedVerifiedDonations]
   );
 
   // Per Relawan Amil stats
@@ -76,23 +172,23 @@ export default function AdminPortal({
       .sort((a, b) => b.achieved - a.achieved);
   }, [users, verifiedDonations, settings.targetAmount]);
 
-  // Per Proda (7 Kab/Kota + Prowil)
+  // Per Proda (7 Kab/Kota + Prowil) — scoped by selected account on Dashboard
   const prodaStats = useMemo(() => {
     const list = (settings.prodaList || []).map((p) => {
-      const sum = verifiedDonations
+      const sum = scopedVerifiedDonations
         .filter((d) => d.proda === p.name)
         .reduce((acc, d) => acc + (Number(d.totalAmount) || 0), 0);
       return { name: p.name, code: p.code, total: sum };
     });
     const max = Math.max(...list.map((x) => x.total), 1);
     return { list, max };
-  }, [settings.prodaList, verifiedDonations]);
+  }, [settings.prodaList, scopedVerifiedDonations]);
 
-  // Per Segmen Akad
+  // Per Segmen Akad — scoped by selected account on Dashboard
   const segmentStats = useMemo(() => {
     const keys = Object.keys(SEGMENTS);
     const list = keys.map((seg) => {
-      const sum = verifiedDonations
+      const sum = scopedVerifiedDonations
         .flatMap((d) => d.items || [])
         .filter((it) => it.segment === seg)
         .reduce((acc, it) => acc + (Number(it.amount) || 0), 0);
@@ -100,12 +196,12 @@ export default function AdminPortal({
     });
     const max = Math.max(...list.map((x) => x.total), 1);
     return { list, max };
-  }, [verifiedDonations]);
+  }, [scopedVerifiedDonations]);
 
-  // Per Program
+  // Per Program — scoped by selected account on Dashboard
   const programStats = useMemo(() => {
     const list = (settings.programList || []).map((prog) => {
-      const sum = verifiedDonations
+      const sum = scopedVerifiedDonations
         .flatMap((d) => d.items || [])
         .filter((it) => it.program === prog)
         .reduce((acc, it) => acc + (Number(it.amount) || 0), 0);
@@ -113,7 +209,97 @@ export default function AdminPortal({
     });
     const max = Math.max(...list.map((x) => x.total), 1);
     return { list, max };
-  }, [settings.programList, verifiedDonations]);
+  }, [settings.programList, scopedVerifiedDonations]);
+
+  const userClusterByUid = useMemo(() => {
+    const map = new Map();
+    users.forEach((u) => map.set(u.uid, u.cluster === 'Salimah' ? 'Salimah' : 'Umum'));
+    return map;
+  }, [users]);
+
+  const exportByAccount = () => {
+    const rows = accountStats.list.map((b) => [
+      b.label,
+      b.accountNumber,
+      b.accountHolder,
+      b.cluster,
+      b.txCount,
+      b.total,
+      b.pendingCount,
+      b.pendingTotal,
+    ]);
+    rows.push([
+      'TOTAL KESELURUHAN',
+      '-',
+      'Semua Rekening + Tunai',
+      'Semua',
+      verifiedDonations.length,
+      totalVerified,
+      pendingCount,
+      pendingDonations.reduce((s, d) => s + (Number(d.totalAmount) || 0), 0),
+    ]);
+    downloadCsvReport(
+      'laporan_panziswil_babel_per_rekening.csv',
+      [
+        'Rekening / Kanal',
+        'No. Rekening',
+        'Atas Nama',
+        'Klaster',
+        'Transaksi SAH',
+        'Total SAH (Rp)',
+        'Transaksi PENDING',
+        'Total PENDING (Rp)',
+      ],
+      rows
+    );
+    showToast('Laporan Total & Per Rekening diunduh (CSV/Excel).');
+  };
+
+  const exportSingleAccountTransactions = (accountKey) => {
+    const bucket = accountStats.byKey.get(accountKey);
+    const label = bucket ? bucket.label : 'Semua Rekening';
+    const accounts = settings.bankAccounts || DEFAULT_BANK_ACCOUNTS;
+    const rows = (
+      accountKey === 'ALL'
+        ? verifiedDonations
+        : verifiedDonations.filter((d) => matchBankAccountForDonation(d, accounts) === accountKey)
+    ).map((d) => [
+      d.regNo,
+      d.bszNumber || '-',
+      d.donationDate,
+      d.proda,
+      d.amilId,
+      d.amilName,
+      userClusterByUid.get(d.amilUid) || 'Umum',
+      d.donorName,
+      d.paymentMethod,
+      d.destinationAccount,
+      (d.items || []).map((i) => `${i.akad}:${i.amount}`).join(' | '),
+      d.totalAmount,
+      d.verifiedByName || '-',
+    ]);
+    const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+    downloadCsvReport(
+      `laporan_panziswil_${slug}.csv`,
+      [
+        'No Registrasi',
+        'No BSZ',
+        'Tanggal',
+        'Proda',
+        'ID Relawan',
+        'Relawan',
+        'Klaster',
+        'Donatur',
+        'Metode',
+        'Rekening Tujuan',
+        'Rincian Akad',
+        'Total SAH (Rp)',
+        'Verifikator',
+      ],
+      rows
+    );
+    showToast(`Laporan transaksi SAH (${label}) diunduh.`);
+  };
 
   const exportBySegment = () => {
     downloadCsvReport(
@@ -136,10 +322,11 @@ export default function AdminPortal({
   const exportByAmil = () => {
     downloadCsvReport(
       'laporan_panziswil_babel_target_relawan.csv',
-      ['ID Amil', 'Nama Relawan', 'Proda', 'Jumlah Transaksi SAH', 'Perolehan (Rp)', 'Target (Rp)', 'Status Target', 'Keterangan'],
+      ['ID Relawan', 'Nama Relawan', 'Klaster', 'Proda', 'Jumlah Transaksi SAH', 'Perolehan (Rp)', 'Target (Rp)', 'Status Target', 'Keterangan'],
       amilStats.map((a) => [
         a.user.amilId,
         a.user.name,
+        a.user.cluster === 'Salimah' ? 'Salimah' : 'Umum',
         a.user.proda,
         a.txCount,
         a.achieved,
@@ -160,8 +347,9 @@ export default function AdminPortal({
         'Tanggal',
         'Status',
         'Proda',
-        'ID Amil',
+        'ID Relawan',
         'Relawan',
+        'Klaster',
         'Donatur',
         'Kategori',
         'No WA',
@@ -179,6 +367,7 @@ export default function AdminPortal({
         d.proda,
         d.amilId,
         d.amilName,
+        userClusterByUid.get(d.amilUid) || 'Umum',
         d.donorName,
         d.donorCategory,
         d.donorWa,
@@ -222,16 +411,140 @@ export default function AdminPortal({
     const belumCnt = amilStats.filter((a) => a.evalTarget.key === 'belum').length;
     const capaiCnt = amilStats.filter((a) => a.evalTarget.key === 'capai').length;
     const lewatCnt = amilStats.filter((a) => a.evalTarget.key === 'lewat').length;
+    const activeBucket = selectedAccountKey === 'ALL' ? null : accountStats.byKey.get(selectedAccountKey);
 
     return (
       <div className="space-y-4">
         <div className="rounded-3xl bg-gradient-to-br from-indigo-700 via-indigo-600 to-violet-700 text-white p-5 shadow-sm">
-          <div className="text-xs text-indigo-100">Total Dana Terverifikasi (SAH) · {settings.periodLabel}</div>
-          <div className="text-3xl font-bold tabular-nums mt-1">{rp(totalVerified)}</div>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <div className="text-xs text-indigo-100">
+                {activeBucket
+                  ? `Dana Terverifikasi (SAH) · ${activeBucket.label} (${activeBucket.accountNumber})`
+                  : `Total Keseluruhan Dana Terverifikasi (SAH) · ${settings.periodLabel}`}
+              </div>
+              <div className="text-3xl font-bold tabular-nums mt-1">
+                {rp(activeBucket ? scopedTotalVerified : totalVerified)}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                selectedAccountKey === 'ALL'
+                  ? exportByAccount()
+                  : exportSingleAccountTransactions(selectedAccountKey)
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-semibold transition"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {activeBucket ? 'Unduh CSV Rekening Ini' : 'Unduh Rekap Per Rekening'}
+            </button>
+          </div>
           <div className="text-xs text-indigo-100 mt-2 flex flex-wrap gap-x-4 gap-y-1">
-            <span>{verifiedDonations.length} transaksi SAH</span>
-            <span>{pendingCount} menunggu verifikasi</span>
-            <span>Target minimal: {rp(settings.targetAmount)} / relawan</span>
+            <span>{scopedVerifiedDonations.length} transaksi SAH</span>
+            <span>{activeBucket ? activeBucket.pendingCount : pendingCount} menunggu verifikasi</span>
+            {activeBucket && (
+              <span>Total semua rekening: {rp(totalVerified)}</span>
+            )}
+            {!activeBucket && (
+              <span>Target minimal: {rp(settings.targetAmount)} / relawan</span>
+            )}
+          </div>
+        </div>
+
+        {/* Pelaporan Total & Masing-Masing Rekening */}
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-indigo-600" />
+              <div>
+                <div className="font-bold text-sm text-slate-900">
+                  Pelaporan Total & Masing-Masing Rekening
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  Klik salah satu rekening untuk melihat rincian per Kab/Kota, Segmen Akad, dan Program khusus rekening tersebut.
+                </div>
+              </div>
+            </div>
+            {selectedAccountKey !== 'ALL' && (
+              <button
+                type="button"
+                onClick={() => setSelectedAccountKey('ALL')}
+                className="text-xs font-semibold text-indigo-700 hover:underline"
+              >
+                Tampilkan Total Semua Rekening
+              </button>
+            )}
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-2.5">
+            {/* Total Semua Rekening Card */}
+            <button
+              type="button"
+              onClick={() => setSelectedAccountKey('ALL')}
+              className={`text-left p-3.5 rounded-2xl border transition ${
+                selectedAccountKey === 'ALL'
+                  ? 'border-indigo-600 bg-indigo-50/70 ring-1 ring-indigo-600'
+                  : 'border-slate-200 bg-slate-50/70 hover:border-indigo-300'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-indigo-900">Semua Rekening + Tunai (Total)</span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800">
+                  100%
+                </span>
+              </div>
+              <div className="text-lg font-bold text-slate-900 tabular-nums mt-1">{rp(totalVerified)}</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                {verifiedDonations.length} SAH · {pendingCount} pending
+              </div>
+            </button>
+
+            {/* Individual Bank Account + Cash Cards */}
+            {accountStats.list.map((acc) => {
+              const pct = totalVerified > 0 ? Math.round((acc.total / totalVerified) * 100) : 0;
+              const isSelected = selectedAccountKey === acc.key;
+              return (
+                <button
+                  key={acc.key}
+                  type="button"
+                  onClick={() => setSelectedAccountKey(isSelected ? 'ALL' : acc.key)}
+                  className={`text-left p-3.5 rounded-2xl border transition ${
+                    isSelected
+                      ? acc.cluster === 'Salimah'
+                        ? 'border-fuchsia-600 bg-fuchsia-50/70 ring-1 ring-fuchsia-600'
+                        : 'border-emerald-600 bg-emerald-50/70 ring-1 ring-emerald-600'
+                      : 'border-slate-200 bg-white hover:border-emerald-300'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                      <span className="text-xs font-bold text-slate-900 truncate">{acc.label}</span>
+                      {acc.cluster === 'Salimah' && (
+                        <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-fuchsia-100 text-fuchsia-800 border border-fuchsia-200">
+                          Salimah
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[11px] font-bold text-slate-500 tabular-nums shrink-0">
+                      {pct}%
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 font-mono truncate mt-0.5">
+                    {acc.accountNumber} · {acc.accountHolder}
+                  </div>
+                  <div className="text-lg font-bold text-slate-900 tabular-nums mt-1">{rp(acc.total)}</div>
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 mt-0.5">
+                    <span>
+                      {acc.txCount} SAH {acc.pendingCount > 0 ? `· ${acc.pendingCount} pending` : ''}
+                    </span>
+                    <span className="text-emerald-700 font-semibold">
+                      {isSelected ? 'Aktif' : 'Lihat detail'}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -253,7 +566,10 @@ export default function AdminPortal({
         <div className="grid md:grid-cols-2 gap-4">
           {/* 7 Kab/Kota + Prowil */}
           <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 shadow-xs">
-            <div className="font-bold text-sm text-slate-900">Perolehan 7 Kab/Kota Babel + Prowil</div>
+            <div className="font-bold text-sm text-slate-900">
+              Perolehan 7 Kab/Kota Babel + Prowil
+              {activeBucket ? ` (${activeBucket.label})` : ''}
+            </div>
             <div className="space-y-2.5">
               {prodaStats.list.map((p) => (
                 <div key={p.name}>
@@ -275,7 +591,9 @@ export default function AdminPortal({
           {/* Per Segmen Akad & Program */}
           <div className="space-y-4">
             <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 shadow-xs">
-              <div className="font-bold text-sm text-slate-900">Rekap Per Segmen Akad</div>
+              <div className="font-bold text-sm text-slate-900">
+                Rekap Per Segmen Akad{activeBucket ? ` (${activeBucket.label})` : ''}
+              </div>
               <div className="space-y-2.5">
                 {segmentStats.list.map((s) => (
                   <div key={s.seg}>
@@ -295,7 +613,9 @@ export default function AdminPortal({
             </div>
 
             <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-2.5 shadow-xs">
-              <div className="font-bold text-sm text-slate-900">Rekap Per Program</div>
+              <div className="font-bold text-sm text-slate-900">
+                Rekap Per Program{activeBucket ? ` (${activeBucket.label})` : ''}
+              </div>
               {programStats.list.map((pr) => (
                 <div key={pr.program} className="flex justify-between text-xs py-1 border-b border-slate-100 last:border-0">
                   <span className="text-slate-600">{pr.program}</span>
@@ -468,6 +788,11 @@ export default function AdminPortal({
                           Pemilik Utama
                         </span>
                       )}
+                      {u.cluster === 'Salimah' && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-fuchsia-50 text-fuchsia-700 border border-fuchsia-200">
+                          Salimah
+                        </span>
+                      )}
                       {u.idStatus === 'pending_approval' && (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
                           Menunggu Persetujuan ID
@@ -500,6 +825,7 @@ export default function AdminPortal({
                                 name: u.name,
                                 role: u.role,
                                 proda: u.proda,
+                                cluster: u.cluster === 'Salimah' ? 'Salimah' : 'Umum',
                                 amilId: u.amilId,
                                 active: u.active !== false,
                               },
@@ -527,14 +853,14 @@ export default function AdminPortal({
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">ID Amil</label>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">ID Relawan</label>
                         <input
                           type="text"
                           value={editingUser.form.amilId}
                           onChange={(e) =>
-                            setEditingUser((p) => ({ ...p, form: { ...p.form, amilId: e.target.value } }))
+                            setEditingUser((p) => ({ ...p, form: { ...p.form, amilId: e.target.value.toUpperCase() } }))
                           }
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-mono"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-mono uppercase"
                         />
                       </div>
                       <div>
@@ -568,6 +894,21 @@ export default function AdminPortal({
                               {p.name}
                             </option>
                           ))}
+                        </select>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                          Klaster Relawan
+                        </label>
+                        <select
+                          value={editingUser.form.cluster || 'Umum'}
+                          onChange={(e) =>
+                            setEditingUser((p) => ({ ...p, form: { ...p.form, cluster: e.target.value } }))
+                          }
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs"
+                        >
+                          <option value="Umum">Umum (Rekening BSI Yakesma 7087589506)</option>
+                          <option value="Salimah">Salimah (Rekening BSI Yakesma Babel 7231422212)</option>
                         </select>
                       </div>
                     </div>
@@ -622,9 +963,10 @@ export default function AdminPortal({
           <div className="font-bold text-sm text-slate-900">Ekspor Laporan Keuangan (CSV / Excel)</div>
           <div className="grid sm:grid-cols-2 gap-2.5">
             {[
+              ['Rekap Per Rekening (Total & Masing-Masing)', exportByAccount],
               ['Per Segmen Akad', exportBySegment],
               ['Per 7 Kab/Kota + Prowil', exportByProda],
-              ['Evaluasi Target Relawan', exportByAmil],
+              ['Evaluasi Target Relawan (incl. Klaster)', exportByAmil],
               ['Seluruh Transaksi Lengkap', exportAllTransactions],
             ].map(([label, fn]) => (
               <button
@@ -717,26 +1059,92 @@ export default function AdminPortal({
 
       {/* Bank Accounts */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 shadow-xs">
-        <div className="font-bold text-sm text-slate-900">Rekening Penerimaan Lembaga</div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="font-bold text-sm text-slate-900">Rekening Penerimaan Lembaga</div>
+            <div className="text-[11px] text-slate-500">
+              Nomor rekening & atas nama (termasuk RZ) dapat diubah langsung di bawah ini lalu klik Simpan Semua Master Data.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              setDraft((p) => ({
+                ...p,
+                bankAccounts: DEFAULT_BANK_ACCOUNTS.map((a) => ({ ...a })),
+              }))
+            }
+            className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 underline"
+          >
+            Sinkronkan ke 3 Rekening Resmi
+          </button>
+        </div>
         <div className="space-y-2">
           {(draft.bankAccounts || []).map((acc, idx) => (
-            <div key={idx} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-              <div>
-                <b>{acc.bank}</b> · <span className="font-mono">{acc.accountNumber}</span> ({acc.accountHolder})
-              </div>
+            <div key={idx} className="grid sm:grid-cols-[1fr_1fr_1fr_110px_auto] gap-2 items-center p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+              <input
+                type="text"
+                value={acc.bank}
+                onChange={(e) =>
+                  setDraft((p) => ({
+                    ...p,
+                    bankAccounts: p.bankAccounts.map((b, i) => (i === idx ? { ...b, bank: e.target.value } : b)),
+                  }))
+                }
+                placeholder="Nama Bank / Rekening"
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold"
+              />
+              <input
+                type="text"
+                value={acc.accountNumber}
+                onChange={(e) =>
+                  setDraft((p) => ({
+                    ...p,
+                    bankAccounts: p.bankAccounts.map((b, i) => (i === idx ? { ...b, accountNumber: e.target.value } : b)),
+                  }))
+                }
+                placeholder="Nomor Rekening"
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono"
+              />
+              <input
+                type="text"
+                value={acc.accountHolder}
+                onChange={(e) =>
+                  setDraft((p) => ({
+                    ...p,
+                    bankAccounts: p.bankAccounts.map((b, i) => (i === idx ? { ...b, accountHolder: e.target.value } : b)),
+                  }))
+                }
+                placeholder="Atas Nama"
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+              />
+              <select
+                value={acc.cluster === 'Salimah' ? 'Salimah' : 'Umum'}
+                onChange={(e) =>
+                  setDraft((p) => ({
+                    ...p,
+                    bankAccounts: p.bankAccounts.map((b, i) => (i === idx ? { ...b, cluster: e.target.value } : b)),
+                  }))
+                }
+                className="rounded-lg border border-slate-300 bg-white px-2 py-1.5"
+              >
+                <option value="Umum">Umum</option>
+                <option value="Salimah">Salimah</option>
+              </select>
               <button
                 type="button"
                 onClick={() =>
                   setDraft((p) => ({ ...p, bankAccounts: p.bankAccounts.filter((_, i) => i !== idx) }))
                 }
-                className="text-rose-600 hover:text-rose-700 p-1"
+                className="text-rose-600 hover:text-rose-700 p-1.5 justify-self-end"
+                title="Hapus rekening"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
             </div>
           ))}
         </div>
-        <div className="grid sm:grid-cols-3 gap-2">
+        <div className="grid sm:grid-cols-5 gap-2">
           <input
             type="text"
             placeholder="Nama Bank (mis. BSI)"
@@ -751,12 +1159,27 @@ export default function AdminPortal({
             onChange={(e) => setNewBank((p) => ({ ...p, accountNumber: e.target.value }))}
             className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
           />
+          <input
+            type="text"
+            placeholder="Atas Nama"
+            value={newBank.accountHolder}
+            onChange={(e) => setNewBank((p) => ({ ...p, accountHolder: e.target.value }))}
+            className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
+          />
+          <select
+            value={newBank.cluster}
+            onChange={(e) => setNewBank((p) => ({ ...p, cluster: e.target.value }))}
+            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+          >
+            <option value="Umum">Umum</option>
+            <option value="Salimah">Salimah</option>
+          </select>
           <button
             type="button"
             onClick={() => {
               if (!newBank.bank.trim() || !newBank.accountNumber.trim()) return;
               setDraft((p) => ({ ...p, bankAccounts: [...(p.bankAccounts || []), { ...newBank }] }));
-              setNewBank({ bank: '', accountNumber: '', accountHolder: 'YAKESMA Bangka Belitung' });
+              setNewBank({ bank: '', accountNumber: '', accountHolder: 'YAKESMA Bangka Belitung', cluster: 'Umum' });
             }}
             className="inline-flex items-center justify-center gap-1 rounded-xl border border-emerald-600 text-emerald-700 font-semibold text-xs py-2"
           >

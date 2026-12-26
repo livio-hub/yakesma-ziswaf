@@ -24,6 +24,7 @@ import {
   ensureRelawanRosterSeeded,
   importRelawanRosterBatch,
   rejectRelawanIdRequest,
+  toggleRelawanRosterCluster,
   upsertRelawanRosterItem,
   upsertStaffInvite,
 } from '../lib/dataService';
@@ -42,6 +43,7 @@ export default function AdminRosterSection({
   const [rejectingUid, setRejectingUid] = useState('');
   const [rejectReason, setRejectReason] = useState('');
   const [busyUid, setBusyUid] = useState('');
+  const [togglingId, setTogglingId] = useState('');
 
   // Unified Add User / Relawan ID form
   const [addForm, setAddForm] = useState({
@@ -50,6 +52,7 @@ export default function AdminRosterSection({
     name: '',
     role: 'relawan',
     proda: settings?.prodaList?.[0]?.name || 'Pangkalpinang',
+    cluster: 'Umum',
   });
   const [savingAdd, setSavingAdd] = useState(false);
   const [addError, setAddError] = useState('');
@@ -61,7 +64,7 @@ export default function AdminRosterSection({
 
   // Roster list search / filter / pagination
   const [rosterSearch, setRosterSearch] = useState('');
-  const [rosterFilter, setRosterFilter] = useState('all'); // all | available | linked
+  const [rosterFilter, setRosterFilter] = useState('all'); // all | available | linked | salimah
   const [visibleCount, setVisibleCount] = useState(30);
 
   const rosterMap = useMemo(() => {
@@ -86,12 +89,14 @@ export default function AdminRosterSection({
   const rosterStats = useMemo(() => {
     let linked = 0;
     let available = 0;
+    let salimah = 0;
     relawanRoster.forEach((r) => {
       if (r.status === 'linked') linked++;
       else available++;
+      if (r.cluster === 'Salimah') salimah++;
     });
     const missingSeedCount = SEED_RELAWAN_IDS.filter((id) => !rosterMap.has(id)).length;
-    return { total: relawanRoster.length, linked, available, missingSeedCount };
+    return { total: relawanRoster.length, linked, available, salimah, missingSeedCount };
   }, [relawanRoster, rosterMap]);
 
   const filteredRoster = useMemo(() => {
@@ -99,13 +104,15 @@ export default function AdminRosterSection({
     return relawanRoster.filter((r) => {
       if (rosterFilter === 'available' && r.status !== 'available') return false;
       if (rosterFilter === 'linked' && r.status !== 'linked') return false;
+      if (rosterFilter === 'salimah' && r.cluster !== 'Salimah') return false;
       if (!q) return true;
       return (
         r.relawanId.toLowerCase().includes(q) ||
         (r.label || '').toLowerCase().includes(q) ||
         (r.linkedEmail || '').toLowerCase().includes(q) ||
         (r.linkedName || '').toLowerCase().includes(q) ||
-        (r.proda || '').toLowerCase().includes(q)
+        (r.proda || '').toLowerCase().includes(q) ||
+        (r.cluster || '').toLowerCase().includes(q)
       );
     });
   }, [relawanRoster, rosterFilter, rosterSearch]);
@@ -113,12 +120,30 @@ export default function AdminRosterSection({
   const getDraftForUser = (u) => {
     const existing = approvalDrafts[u.uid];
     if (existing) return existing;
+    const matchedRoster = u.requestedAmilId ? rosterMap.get(normalizeRelawanId(u.requestedAmilId)) : null;
+    const defaultCluster =
+      matchedRoster?.cluster === 'Salimah' || u.requestedCluster === 'Salimah' || u.cluster === 'Salimah'
+        ? 'Salimah'
+        : 'Umum';
     return {
       amilId: u.requestedAmilId || '',
       proda: u.requestedProda || u.proda || settings?.prodaList?.[0]?.name || 'Pangkalpinang',
       role: u.role || 'relawan',
+      cluster: defaultCluster,
       name: u.name || '',
     };
+  };
+
+  const handleToggleCluster = async (item) => {
+    setTogglingId(item.relawanId);
+    try {
+      const next = await toggleRelawanRosterCluster(item, profile);
+      showToast(`ID ${item.relawanId} ditandai sebagai Klaster ${next}.`);
+    } catch (err) {
+      showToast(`Gagal mengubah klaster: ${err.message}`);
+    } finally {
+      setTogglingId('');
+    }
   };
 
   const setDraftField = (uid, u, patch) => {
@@ -189,6 +214,7 @@ export default function AdminRosterSection({
             proda: addForm.proda,
             email: cleanEmail,
             role: addForm.role,
+            cluster: addForm.cluster,
           },
           relawanRoster,
           users,
@@ -198,7 +224,7 @@ export default function AdminRosterSection({
         showToast(
           res.linked
             ? `ID ${res.relawanId} berhasil ditambahkan dan ditautkan ke ${cleanEmail}.`
-            : `ID ${res.relawanId} ditambahkan ke Master Roster (siap diaktifkan saat relawan login Google).`
+            : `ID ${res.relawanId} (${addForm.cluster}) ditambahkan ke Master Roster.`
         );
       } else {
         const res = await upsertStaffInvite(
@@ -207,6 +233,7 @@ export default function AdminRosterSection({
             name: addForm.name,
             role: addForm.role,
             proda: addForm.proda,
+            cluster: addForm.cluster,
             amilId: '',
           },
           users,
@@ -387,7 +414,7 @@ export default function AdminRosterSection({
                   </div>
 
                   {/* Inline approval fields */}
-                  <div className="grid sm:grid-cols-4 gap-2 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                  <div className="grid sm:grid-cols-5 gap-2 bg-slate-50 border border-slate-200 rounded-xl p-3">
                     <div>
                       <label className="block text-[10px] font-semibold text-slate-500 mb-1">
                         ID Relawan Final *
@@ -427,6 +454,19 @@ export default function AdminRosterSection({
                             {p.name}
                           </option>
                         ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                        Klaster
+                      </label>
+                      <select
+                        value={draft.cluster || 'Umum'}
+                        onChange={(e) => setDraftField(u.uid, u, { cluster: e.target.value })}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                      >
+                        <option value="Umum">Umum</option>
+                        <option value="Salimah">Salimah</option>
                       </select>
                     </div>
                     <div>
@@ -668,7 +708,7 @@ export default function AdminRosterSection({
             </div>
           </div>
 
-          <div className="grid sm:grid-cols-[1fr_1fr_auto] gap-2.5 items-end">
+          <div className="grid sm:grid-cols-[1fr_1fr_1fr_auto] gap-2.5 items-end">
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">Peran</label>
               <select
@@ -679,6 +719,19 @@ export default function AdminRosterSection({
                 <option value="relawan">Relawan Amil</option>
                 <option value="keuangan">Operator Keuangan</option>
                 <option value="admin">Admin / Pimpinan</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Klaster Relawan
+              </label>
+              <select
+                value={addForm.cluster}
+                onChange={(e) => setAddForm((p) => ({ ...p, cluster: e.target.value }))}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:outline-none focus:border-emerald-600"
+              >
+                <option value="Umum">Umum (BSI Yakesma)</option>
+                <option value="Salimah">Salimah (Yakesma Babel)</option>
               </select>
             </div>
             <div>
@@ -729,15 +782,18 @@ export default function AdminRosterSection({
                 Master Daftar ID Relawan ({rosterStats.total})
               </div>
               <div className="text-[11px] text-slate-500">
-                Hanya terlihat oleh Admin — relawan mengetik manual ID saat aktivasi Google pertama kali.
+                Hanya terlihat oleh Admin. Klik tombol <b>Umum / Salimah</b> di tiap baris untuk menandai anggota klaster Salimah (rekening Yakesma Babel).
               </div>
             </div>
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold">
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
               <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
                 Tertaut: {rosterStats.linked}
               </span>
               <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
                 Tersedia: {rosterStats.available}
+              </span>
+              <span className="px-2.5 py-1 rounded-full bg-fuchsia-50 text-fuchsia-700 border border-fuchsia-200">
+                Salimah: {rosterStats.salimah}
               </span>
             </div>
           </div>
@@ -752,7 +808,7 @@ export default function AdminRosterSection({
                   setRosterSearch(e.target.value);
                   setVisibleCount(30);
                 }}
-                placeholder="Cari kode ID (misal AAS01), nama, atau email..."
+                placeholder="Cari kode ID (misal AAS01), nama, email, atau Salimah..."
                 className="w-full rounded-xl border border-slate-300 pl-8 pr-3 py-1.5 text-xs focus:outline-none focus:border-emerald-600"
               />
             </div>
@@ -761,6 +817,7 @@ export default function AdminRosterSection({
                 ['all', 'Semua'],
                 ['available', 'Tersedia'],
                 ['linked', 'Tertaut'],
+                ['salimah', 'Salimah'],
               ].map(([k, lbl]) => (
                 <button
                   key={k}
@@ -789,56 +846,72 @@ export default function AdminRosterSection({
         ) : (
           <>
             <div className="divide-y divide-slate-100 max-h-[380px] overflow-y-auto">
-              {filteredRoster.slice(0, visibleCount).map((r) => (
-                <div
-                  key={r.relawanId}
-                  className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50/60"
-                >
-                  <div className="min-w-0 flex items-center gap-2.5">
-                    <span className="font-mono font-bold text-xs px-2 py-0.5 rounded-lg bg-slate-100 text-slate-900 border border-slate-200 shrink-0">
-                      {r.relawanId}
-                    </span>
-                    <div className="min-w-0">
-                      {r.status === 'linked' ? (
-                        <>
-                          <div className="text-xs font-semibold text-slate-900 truncate">
-                            {r.linkedName || r.label || r.linkedEmail}
+              {filteredRoster.slice(0, visibleCount).map((r) => {
+                const isSalimah = r.cluster === 'Salimah';
+                return (
+                  <div
+                    key={r.relawanId}
+                    className="px-4 py-2.5 flex items-center justify-between gap-2.5 hover:bg-slate-50/60"
+                  >
+                    <div className="min-w-0 flex items-center gap-2.5">
+                      <span className="font-mono font-bold text-xs px-2 py-0.5 rounded-lg bg-slate-100 text-slate-900 border border-slate-200 shrink-0">
+                        {r.relawanId}
+                      </span>
+                      <div className="min-w-0">
+                        {r.status === 'linked' ? (
+                          <>
+                            <div className="text-xs font-semibold text-slate-900 truncate">
+                              {r.linkedName || r.label || r.linkedEmail}
+                            </div>
+                            <div className="text-[11px] text-slate-500 truncate">
+                              {r.linkedEmail} {r.proda ? `· Proda ${r.proda}` : ''}
+                            </div>
+                          </>
+                        ) : (
+                          <div className="text-xs text-slate-500 truncate">
+                            {r.label ? `${r.label} · ` : ''}Belum ditautkan ke Gmail
+                            {r.proda ? ` · Proda ${r.proda}` : ''}
                           </div>
-                          <div className="text-[11px] text-slate-500 truncate">
-                            {r.linkedEmail} {r.proda ? `· Proda ${r.proda}` : ''}
-                          </div>
-                        </>
-                      ) : (
-                        <div className="text-xs text-slate-500 truncate">
-                          {r.label ? `${r.label} · ` : ''}Belum ditautkan ke Gmail
-                          {r.proda ? ` · Proda ${r.proda}` : ''}
-                        </div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={togglingId === r.relawanId}
+                        onClick={() => handleToggleCluster(r)}
+                        title="Klik untuk ganti Klaster Umum / Salimah"
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition disabled:opacity-50 ${
+                          isSalimah
+                            ? 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-300 hover:bg-fuchsia-100'
+                            : 'bg-white text-slate-500 border-slate-200 hover:border-fuchsia-300 hover:text-fuchsia-700'
+                        }`}
+                      >
+                        {isSalimah ? 'Salimah' : 'Umum'}
+                      </button>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                          r.status === 'linked'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-slate-50 text-slate-500 border-slate-200'
+                        }`}
+                      >
+                        {r.status === 'linked' ? 'Tertaut' : 'Tersedia'}
+                      </span>
+                      {r.status === 'available' && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteRoster(r)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                          title={`Hapus ID ${r.relawanId}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       )}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                        r.status === 'linked'
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : 'bg-slate-50 text-slate-500 border-slate-200'
-                      }`}
-                    >
-                      {r.status === 'linked' ? 'Tertaut' : 'Tersedia'}
-                    </span>
-                    {r.status === 'available' && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteRoster(r)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                        title={`Hapus ID ${r.relawanId}`}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
             {filteredRoster.length > visibleCount && (
               <div className="p-2.5 border-t border-slate-100 text-center bg-slate-50/50">

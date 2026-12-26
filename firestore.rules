@@ -211,8 +211,8 @@ service cloud.firestore {
     function isValidUser(data) {
       return data.keys().hasAll(['uid', 'name', 'email', 'role', 'amilId', 'proda', 'active', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
-          'uid', 'name', 'email', 'role', 'amilId', 'proda', 'phone', 'active',
-          'idStatus', 'requestedAmilId', 'requestedProda', 'requestNote', 'requestedAt',
+          'uid', 'name', 'email', 'role', 'amilId', 'proda', 'phone', 'active', 'cluster',
+          'idStatus', 'requestedAmilId', 'requestedProda', 'requestedCluster', 'requestNote', 'requestedAt',
           'createdAt', 'updatedAt'
         ])
         && isStringBetween(data.uid, 1, 128)
@@ -224,9 +224,11 @@ service cloud.firestore {
         && isStringBetween(data.proda, 1, 60)
         && isOptionalString(data, 'phone', 30)
         && data.active is bool
+        && (!('cluster' in data) || data.cluster in ['Umum', 'Salimah'])
         && (!('idStatus' in data) || data.idStatus in ['verified', 'pending_approval', 'unclaimed'])
         && (!('requestedAmilId' in data) || (data.requestedAmilId is string && data.requestedAmilId.size() <= 40 && data.requestedAmilId.matches('^$|^[A-Z0-9_-]{2,40}$')))
         && isOptionalString(data, 'requestedProda', 60)
+        && (!('requestedCluster' in data) || data.requestedCluster in ['', 'Umum', 'Salimah'])
         && isOptionalString(data, 'requestNote', 200)
         && isOptionalString(data, 'requestedAt', 40)
         && isStringBetween(data.createdAt, 1, 40)
@@ -235,11 +237,12 @@ service cloud.firestore {
 
     function isValidRelawanRoster(data, docId) {
       return data.keys().hasAll(['relawanId', 'label', 'proda', 'status', 'linkedUid', 'linkedEmail', 'linkedName', 'source', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['relawanId', 'label', 'proda', 'status', 'linkedUid', 'linkedEmail', 'linkedName', 'source', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['relawanId', 'label', 'proda', 'cluster', 'status', 'linkedUid', 'linkedEmail', 'linkedName', 'source', 'createdAt', 'updatedAt'])
         && docId.matches('^[A-Z0-9_-]{2,40}$')
         && data.relawanId == docId
         && data.label is string && data.label.size() <= 120
         && data.proda is string && data.proda.size() <= 60
+        && (!('cluster' in data) || data.cluster in ['Umum', 'Salimah'])
         && data.status in ['available', 'linked']
         && data.linkedUid is string && data.linkedUid.size() <= 128
         && data.linkedEmail is string && data.linkedEmail.size() <= 180 && data.linkedEmail == data.linkedEmail.lower()
@@ -253,7 +256,7 @@ service cloud.firestore {
 
     function isValidStaffInvite(data, emailKey) {
       return data.keys().hasAll(['email', 'name', 'role', 'proda', 'amilId', 'active', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['email', 'name', 'role', 'proda', 'amilId', 'active', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'name', 'role', 'proda', 'amilId', 'cluster', 'active', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt'])
         && isStringBetween(data.email, 3, 180)
         && data.email == data.email.lower()
         && data.email == emailKey
@@ -262,6 +265,7 @@ service cloud.firestore {
         && data.role in ['relawan', 'keuangan', 'admin']
         && isStringBetween(data.proda, 1, 60)
         && isStringBetween(data.amilId, 1, 40)
+        && (!('cluster' in data) || data.cluster in ['Umum', 'Salimah'])
         && data.active is bool
         && isStringBetween(data.createdByUid, 1, 128)
         && isStringBetween(data.createdByName, 1, 120)
@@ -417,15 +421,18 @@ service cloud.firestore {
             && request.resource.data.role == inviteData(request.auth.token.email.lower()).role
             && request.resource.data.proda == inviteData(request.auth.token.email.lower()).proda
             && request.resource.data.amilId == inviteData(request.auth.token.email.lower()).amilId
+            && request.resource.data.get('cluster', 'Umum') == inviteData(request.auth.token.email.lower()).get('cluster', 'Umum')
             && request.resource.data.get('idStatus', 'verified') == 'verified')
           || (!isBootstrapAdmin()
             && !hasActiveInvite(request.auth.token.email.lower())
             && request.resource.data.role == 'relawan'
             && request.resource.data.proda == 'Pangkalpinang'
             && request.resource.data.amilId.matches('^AMIL-PKP-[0-9]{3}$')
+            && request.resource.data.get('cluster', 'Umum') == 'Umum'
             && request.resource.data.idStatus == 'unclaimed'
             && request.resource.data.get('requestedAmilId', '') == ''
             && request.resource.data.get('requestedProda', '') == ''
+            && request.resource.data.get('requestedCluster', '') == ''
             && request.resource.data.get('requestNote', '') == ''
             && request.resource.data.get('requestedAt', '') == ''));
       allow update: if isValidUser(request.resource.data)
@@ -436,15 +443,15 @@ service cloud.firestore {
             && (uid != request.auth.uid || (request.resource.data.role == 'admin' && request.resource.data.active == true && request.resource.data.get('idStatus', 'verified') == 'verified')))
           || (isOwner(uid)
             && resource.data.active == true
-            && areImmutableFieldsUnchanged(['role', 'proda', 'amilId', 'active', 'idStatus', 'requestedAmilId', 'requestedProda', 'requestNote', 'requestedAt'])
+            && areImmutableFieldsUnchanged(['role', 'proda', 'amilId', 'active', 'cluster', 'idStatus', 'requestedAmilId', 'requestedProda', 'requestedCluster', 'requestNote', 'requestedAt'])
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'phone', 'updatedAt']))
           || (isOwner(uid)
             && resource.data.active == true
             && resource.data.get('idStatus', 'verified') in ['unclaimed', 'pending_approval']
             && request.resource.data.idStatus == 'pending_approval'
-            && areImmutableFieldsUnchanged(['role', 'proda', 'amilId', 'active'])
+            && areImmutableFieldsUnchanged(['role', 'proda', 'amilId', 'active', 'cluster'])
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'name', 'phone', 'idStatus', 'requestedAmilId', 'requestedProda', 'requestNote', 'requestedAt', 'updatedAt'
+              'name', 'phone', 'idStatus', 'requestedAmilId', 'requestedProda', 'requestedCluster', 'requestNote', 'requestedAt', 'updatedAt'
             ])
             && isStringBetween(request.resource.data.get('requestedProda', ''), 1, 60)
             && isStringBetween(request.resource.data.get('requestedAt', ''), 1, 40)));

@@ -34,6 +34,7 @@ export default function RelawanActivationGate({
   const [proda, setProda] = useState(
     profile.requestedProda || settings?.prodaList?.[0]?.name || 'Pangkalpinang'
   );
+  const [cluster, setCluster] = useState(profile.requestedCluster || profile.cluster || 'Umum');
   const [note, setNote] = useState(
     profile.requestNote && !profile.requestNote.startsWith('Ditolak Admin:')
       ? profile.requestNote
@@ -68,6 +69,7 @@ export default function RelawanActivationGate({
         phone,
         requestedAmilId: cleanedId,
         requestedProda: proda,
+        requestedCluster: cluster,
         requestNote: finalNote,
       });
       setEditingPending(false);
@@ -166,6 +168,10 @@ export default function RelawanActivationGate({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-slate-600">Wilayah Tugas (Proda)</span>
                   <span className="font-semibold text-slate-900">{profile.requestedProda || '-'}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-600">Klaster Relawan</span>
+                  <span className="font-semibold text-slate-900">{profile.requestedCluster || 'Umum'}</span>
                 </div>
                 {profile.requestNote && (
                   <div className="pt-1 border-t border-amber-200/70 text-xs text-amber-900">
@@ -279,6 +285,34 @@ export default function RelawanActivationGate({
                       </option>
                     ))}
                   </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Klaster Relawan
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { val: 'Umum', title: 'Umum (Reguler)', desc: 'Rekening BSI Yakesma' },
+                    { val: 'Salimah', title: 'Anggota Salimah', desc: 'Rekening BSI Yakesma Babel' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.val}
+                      type="button"
+                      onClick={() => setCluster(opt.val)}
+                      className={`p-2.5 rounded-xl border text-left transition ${
+                        cluster === opt.val
+                          ? opt.val === 'Salimah'
+                            ? 'border-fuchsia-500 bg-fuchsia-50 text-fuchsia-900'
+                            : 'border-emerald-600 bg-emerald-50 text-emerald-900'
+                          : 'border-slate-200 bg-slate-50 text-slate-700'
+                      }`}
+                    >
+                      <div className="text-xs font-bold">{opt.title}</div>
+                      <div className="text-[11px] opacity-80">{opt.desc}</div>
+                    </button>
+                  ))}
                 </div>
               </div>
 

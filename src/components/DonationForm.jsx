@@ -11,18 +11,18 @@ import {
   DONOR_CATEGORIES,
   SEGMENTS,
   fmtDate,
+  formatBankAccountValue,
+  getDefaultBankAccountValue,
   rp,
   todayIso,
 } from '../lib/constants';
 import { compressProofFile } from '../lib/bszPdf';
 import { createDonationReport, reviseDonationReport } from '../lib/dataService';
 
-function createInitialState(initialPay, settings, editDonation) {
+function createInitialState(initialPay, settings, editDonation, userCluster = 'Umum') {
   const activeAkad = (settings.akadCatalog || []).filter((a) => a.active !== false);
   const firstAkad = activeAkad[0] || { name: 'Zakat Fitrah', segment: 'Zakat', defaultProgram: 'Umum' };
-  const firstBank = settings.bankAccounts?.[0]
-    ? `${settings.bankAccounts[0].bank} ${settings.bankAccounts[0].accountNumber}`
-    : 'BSI 7123456789';
+  const defaultBank = getDefaultBankAccountValue(settings.bankAccounts, userCluster);
 
   if (editDonation) {
     return {
@@ -45,7 +45,7 @@ function createInitialState(initialPay, settings, editDonation) {
       })),
       donationDate: editDonation.donationDate || todayIso(),
       paymentMethod: editDonation.paymentMethod || 'Transfer',
-      destinationAccount: editDonation.destinationAccount || firstBank,
+      destinationAccount: editDonation.destinationAccount || defaultBank,
       transferTime: editDonation.transferTime || '',
       proofFileName: editDonation.proofFileName || '',
       proofImageData: editDonation.proofImageData || '',
@@ -75,7 +75,7 @@ function createInitialState(initialPay, settings, editDonation) {
     donationDate: todayIso(),
     paymentMethod: initialPay || 'Transfer',
     destinationAccount:
-      initialPay === 'Cash' ? 'Serah Terima Tunai ke Operator' : firstBank,
+      initialPay === 'Cash' ? 'Serah Terima Tunai ke Operator' : defaultBank,
     transferTime: '',
     proofFileName: '',
     proofImageData: '',
@@ -92,7 +92,10 @@ export default function DonationForm({
   onSuccess,
   showToast,
 }) {
-  const [form, setForm] = useState(() => createInitialState(initialPay, settings, editDonation));
+  const userCluster = profile?.cluster === 'Salimah' ? 'Salimah' : 'Umum';
+  const [form, setForm] = useState(() =>
+    createInitialState(initialPay, settings, editDonation, userCluster)
+  );
   const [submitting, setSubmitting] = useState(false);
   const [compressing, setCompressing] = useState(false);
   const [error, setError] = useState('');
@@ -102,9 +105,24 @@ export default function DonationForm({
     [settings.akadCatalog]
   );
 
-  const bankOptions = useMemo(
-    () => (settings.bankAccounts || []).map((b) => `${b.bank} ${b.accountNumber}`),
+  const bankOptionItems = useMemo(
+    () =>
+      (settings.bankAccounts || []).map((b) => {
+        const value = formatBankAccountValue(b);
+        const clusterTag = b.cluster === 'Salimah' ? ' · Khusus Salimah' : '';
+        const holderTag = b.accountHolder ? ` — a.n. ${b.accountHolder}` : '';
+        return {
+          value,
+          label: `${value}${holderTag}${clusterTag}`,
+          raw: b,
+        };
+      }),
     [settings.bankAccounts]
+  );
+
+  const defaultTransferAccount = useMemo(
+    () => getDefaultBankAccountValue(settings.bankAccounts, userCluster),
+    [settings.bankAccounts, userCluster]
   );
 
   const totalAmount = useMemo(
@@ -596,7 +614,7 @@ export default function DonationForm({
                       destinationAccount:
                         opt.val === 'Cash'
                           ? 'Serah Terima Tunai ke Operator'
-                          : bankOptions[0] || 'BSI 7123456789',
+                          : defaultTransferAccount,
                     }))
                   }
                   className={`py-3 rounded-xl border text-sm font-semibold transition ${
@@ -614,17 +632,28 @@ export default function DonationForm({
           {form.paymentMethod === 'Transfer' ? (
             <>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Rekening Tujuan Lembaga <span className="text-rose-500">*</span>
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Rekening Tujuan Lembaga <span className="text-rose-500">*</span>
+                  </label>
+                  {userCluster === 'Salimah' && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-fuchsia-50 text-fuchsia-700 border border-fuchsia-200">
+                      Klaster Salimah → Yakesma Babel
+                    </span>
+                  )}
+                </div>
                 <select
                   value={form.destinationAccount}
                   onChange={(e) => setForm((p) => ({ ...p, destinationAccount: e.target.value }))}
                   className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white focus:outline-none focus:border-emerald-600"
                 >
-                  {bankOptions.map((b) => (
-                    <option key={b} value={b}>
-                      {b}
+                  {form.destinationAccount &&
+                    !bankOptionItems.some((b) => b.value === form.destinationAccount) && (
+                      <option value={form.destinationAccount}>{form.destinationAccount}</option>
+                    )}
+                  {bankOptionItems.map((b) => (
+                    <option key={b.value} value={b.value}>
+                      {b.label}
                     </option>
                   ))}
                 </select>
@@ -652,9 +681,9 @@ export default function DonationForm({
                 className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white focus:outline-none focus:border-emerald-600"
               >
                 <option value="Serah Terima Tunai ke Operator">Serah Terima Tunai Langsung ke Operator</option>
-                {bankOptions.map((b) => (
-                  <option key={b} value={`Setor Tunai ke ${b}`}>
-                    Setor Tunai ke {b}
+                {bankOptionItems.map((b) => (
+                  <option key={b.value} value={`Setor Tunai ke ${b.value}`}>
+                    Setor Tunai ke {b.label}
                   </option>
                 ))}
               </select>

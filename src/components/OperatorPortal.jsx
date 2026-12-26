@@ -9,7 +9,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { STATUS_META, fmtDate, rp } from '../lib/constants';
+import { STATUS_META, fmtDate, formatBankAccountValue, rp } from '../lib/constants';
 import {
   buildSampleCsv,
   findMutationMatch,
@@ -37,7 +37,9 @@ export default function OperatorPortal({
 
   // CSV state
   const [csvStorageMode, setCsvStorageMode] = useState('db'); // 'db' | 'session'
-  const [csvBank, setCsvBank] = useState(settings.bankAccounts?.[0]?.bank || 'BSI');
+  const [csvBank, setCsvBank] = useState(() =>
+    formatBankAccountValue(settings.bankAccounts?.[0])
+  );
   const [importing, setImporting] = useState(false);
   const [csvNotice, setCsvNotice] = useState('');
 
@@ -335,17 +337,20 @@ export default function OperatorPortal({
             </button>
           </div>
 
-          <div className="grid sm:grid-cols-[160px_1fr] gap-2.5 items-center">
+          <div className="grid sm:grid-cols-[240px_1fr] gap-2.5 items-center">
             <select
               value={csvBank}
               onChange={(e) => setCsvBank(e.target.value)}
-              className="rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-semibold bg-white"
+              className="rounded-xl border border-slate-300 px-3 py-2.5 text-xs sm:text-sm font-semibold bg-white"
             >
-              {(settings.bankAccounts || []).map((b) => (
-                <option key={b.bank} value={b.bank}>
-                  Bank {b.bank}
-                </option>
-              ))}
+              {(settings.bankAccounts || []).map((b) => {
+                const val = formatBankAccountValue(b);
+                return (
+                  <option key={val} value={val}>
+                    {val}
+                  </option>
+                );
+              })}
             </select>
             <label className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold cursor-pointer transition">
               <Upload className="w-4 h-4" />

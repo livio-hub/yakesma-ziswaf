@@ -18,6 +18,7 @@ import {
   BOOTSTRAP_ADMIN_EMAIL,
   DEFAULT_AKAD_CATALOG,
   DEFAULT_APP_SETTINGS,
+  DEFAULT_BANK_ACCOUNTS,
   generateAmilId,
   generateBszNo,
   generateRegNo,
@@ -37,10 +38,23 @@ function isLegacyDefaultAkadCatalog(catalog) {
   return hasLegacyPlaceholders && !hasNewOfficial;
 }
 
-function mergeSettingsWithCatalogMigration(rawData) {
-  const merged = { ...DEFAULT_APP_SETTINGS, ...rawData };
+function isLegacyDefaultBankAccounts(accounts) {
+  if (!Array.isArray(accounts) || accounts.length === 0) return true;
+  const nums = new Set(accounts.map((a) => String(a?.accountNumber || '').trim()));
+  const hasLegacyDemo =
+    nums.has('7123456789') &&
+    (nums.has('012301000456307') || nums.has('1400012345678'));
+  const hasOfficial = nums.has('7087589506') || nums.has('7231422212');
+  return hasLegacyDemo && !hasOfficial;
+}
+
+function mergeSettingsWithMigrations(rawData) {
+  let merged = { ...DEFAULT_APP_SETTINGS, ...rawData };
   if (isLegacyDefaultAkadCatalog(merged.akadCatalog)) {
-    return { ...merged, akadCatalog: DEFAULT_AKAD_CATALOG };
+    merged = { ...merged, akadCatalog: DEFAULT_AKAD_CATALOG };
+  }
+  if (isLegacyDefaultBankAccounts(merged.bankAccounts)) {
+    merged = { ...merged, bankAccounts: DEFAULT_BANK_ACCOUNTS };
   }
   return merged;
 }
@@ -84,11 +98,13 @@ export async function ensureUserProfile(firebaseUser, prodaList) {
       role: isBootstrapAdmin ? 'admin' : inviteData?.role || 'relawan',
       amilId: inviteData?.amilId || generateAmilId(defaultProda, prodaList),
       proda: defaultProda,
+      cluster: inviteData?.cluster === 'Salimah' ? 'Salimah' : 'Umum',
       phone: '',
       active: true,
       idStatus: isPreVerified ? 'verified' : 'unclaimed',
       requestedAmilId: '',
       requestedProda: '',
+      requestedCluster: '',
       requestNote: '',
       requestedAt: '',
       createdAt: now,
@@ -107,12 +123,10 @@ export async function ensureAppSettings(userProfile) {
     const snap = await getDoc(ref);
     if (snap.exists()) {
       const data = snap.data();
-      if (isLegacyDefaultAkadCatalog(data.akadCatalog)) {
-        const migrated = {
-          ...DEFAULT_APP_SETTINGS,
-          ...data,
-          akadCatalog: DEFAULT_AKAD_CATALOG,
-        };
+      const needsAkadMig = isLegacyDefaultAkadCatalog(data.akadCatalog);
+      const needsBankMig = isLegacyDefaultBankAccounts(data.bankAccounts);
+      if (needsAkadMig || needsBankMig) {
+        const migrated = mergeSettingsWithMigrations(data);
         if (userProfile?.role === 'admin') {
           const payload = {
             ...migrated,
@@ -147,7 +161,7 @@ export function subscribeSettings(onData) {
   return onSnapshot(
     ref,
     (snap) => {
-      onData(snap.exists() ? mergeSettingsWithCatalogMigration(snap.data()) : DEFAULT_APP_SETTINGS);
+      onData(snap.exists() ? mergeSettingsWithMigrations(snap.data()) : DEFAULT_APP_SETTINGS);
     },
     (err) => handleFirestoreError(err, OperationType.GET, 'app_settings/main')
   );
@@ -588,15 +602,18 @@ export async function saveAppSettings(nextSettings, actor) {
 
 export async function updateUserByAdmin(targetUser, updates, actor) {
   const now = new Date().toISOString();
+  const cluster = updates.cluster === 'Salimah' ? 'Salimah' : 'Umum';
   const payload = {
     name: updates.name.trim().slice(0, 120),
     role: updates.role,
     proda: updates.proda,
+    cluster,
     amilId: normalizeRelawanId(updates.amilId).slice(0, 40) || updates.amilId.trim().slice(0, 40),
     active: Boolean(updates.active),
     idStatus: 'verified',
     requestedAmilId: '',
     requestedProda: '',
+    requestedCluster: '',
     requestNote: '',
     requestedAt: '',
     updatedAt: now,
@@ -608,7 +625,7 @@ export async function updateUserByAdmin(targetUser, updates, actor) {
       entityType: 'user',
       entityId: targetUser.uid,
       actor,
-      summary: `Ubah akun ${targetUser.email}: role=${payload.role}, proda=${payload.proda}, aktif=${payload.active ? 'ya' : 'tidak'}`,
+      summary: `Ubah akun ${targetUser.email}: role=${payload.role}, proda=${payload.proda}, klaster=${cluster}, aktif=${payload.active ? 'ya' : 'tidak'}`,
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `users/${targetUser.uid}`);
@@ -649,6 +666,7 @@ export async function upsertStaffInvite(input, existingUsers, actor, prodaList) 
   const amilId = (input.amilId || '').trim().slice(0, 40) || generateAmilId(proda, prodaList);
   const name = (input.name || emailLower.split('@')[0]).trim().slice(0, 120);
   const role = input.role || 'keuangan';
+  const cluster = input.cluster === 'Salimah' ? 'Salimah' : 'Umum';
 
   // If this email already has a user document, update it directly too
   const existingUser = (existingUsers || []).find(
@@ -657,7 +675,7 @@ export async function upsertStaffInvite(input, existingUsers, actor, prodaList) 
   if (existingUser) {
     await updateUserByAdmin(
       existingUser,
-      { name, role, proda, amilId, active: true },
+      { name, role, proda, amilId, cluster, active: true },
       actor
     );
     return { mode: 'updated_existing', email: emailLower, role };
@@ -676,6 +694,7 @@ export async function upsertStaffInvite(input, existingUsers, actor, prodaList) 
       role,
       proda,
       amilId,
+      cluster,
       active: true,
       createdByUid,
       createdByName,
@@ -688,7 +707,7 @@ export async function upsertStaffInvite(input, existingUsers, actor, prodaList) 
       entityType: 'staff_invites',
       entityId: emailLower,
       actor,
-      summary: `Pra-registrasi ${emailLower} (${name}) sebagai ${role} · Proda ${proda}`,
+      summary: `Pra-registrasi ${emailLower} (${name}) sebagai ${role} · Proda ${proda} · Klaster ${cluster}`,
     });
     return { mode: 'invited', email: emailLower, role };
   } catch (err) {
@@ -781,7 +800,7 @@ export async function pruneVerifiedProofsBefore(cutoffDate, donations, actor) {
 
 export async function submitRelawanIdRequest(
   uid,
-  { name, phone, requestedAmilId, requestedProda, requestNote }
+  { name, phone, requestedAmilId, requestedProda, requestedCluster, requestNote }
 ) {
   const cleanName = String(name || '').trim().slice(0, 120);
   if (!cleanName) throw new Error('Nama lengkap wajib diisi.');
@@ -792,6 +811,7 @@ export async function submitRelawanIdRequest(
   if (normalizedId && !RELAWAN_ID_REGEX.test(normalizedId)) {
     throw new Error('Format ID Relawan hanya boleh huruf, angka, garis bawah (_), atau tanda hubung (-) minimal 2 karakter.');
   }
+  const cleanCluster = requestedCluster === 'Salimah' ? 'Salimah' : 'Umum';
 
   const now = new Date().toISOString();
   try {
@@ -801,6 +821,7 @@ export async function submitRelawanIdRequest(
       idStatus: 'pending_approval',
       requestedAmilId: normalizedId,
       requestedProda: cleanProda,
+      requestedCluster: cleanCluster,
       requestNote: String(requestNote || '').trim().slice(0, 200),
       requestedAt: now,
       updatedAt: now,
@@ -848,6 +869,7 @@ export async function ensureRelawanRosterSeeded(actor, forceSyncMissing = false)
           relawanId,
           label: '',
           proda: '',
+          cluster: 'Umum',
           status: 'available',
           linkedUid: '',
           linkedEmail: '',
@@ -884,6 +906,7 @@ export async function upsertRelawanRosterItem(input, existingRoster, existingUse
   const label = String(input.label || '').trim().slice(0, 120);
   const proda = String(input.proda || '').trim().slice(0, 60);
   const role = input.role || 'relawan';
+  const cluster = input.cluster === 'Salimah' ? 'Salimah' : 'Umum';
   const now = new Date().toISOString();
 
   const existing = (existingRoster || []).find((r) => r.relawanId === relawanId);
@@ -914,6 +937,7 @@ export async function upsertRelawanRosterItem(input, existingRoster, existingUse
         role,
         proda: proda || 'Pangkalpinang',
         amilId: relawanId,
+        cluster,
       },
       existingUsers,
       actor,
@@ -927,6 +951,7 @@ export async function upsertRelawanRosterItem(input, existingRoster, existingUse
     relawanId,
     label: label || existing?.label || '',
     proda: proda || existing?.proda || '',
+    cluster,
     status: isLinked ? 'linked' : 'available',
     linkedUid: emailLower ? matchedUid : existing?.linkedUid || '',
     linkedEmail: emailLower || existing?.linkedEmail || '',
@@ -944,12 +969,41 @@ export async function upsertRelawanRosterItem(input, existingRoster, existingUse
       entityId: relawanId,
       actor,
       summary: emailLower
-        ? `Tambahkan & tautkan ID ${relawanId} ke ${emailLower} (${role})`
-        : `Tambahkan ID Relawan ${relawanId} ke Master Roster (menunggu aktivasi Google)`,
+        ? `Tambahkan & tautkan ID ${relawanId} ke ${emailLower} (${role}, Klaster ${cluster})`
+        : `Tambahkan ID Relawan ${relawanId} ke Master Roster (Klaster ${cluster})`,
     });
     return { relawanId, linked: isLinked };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `relawan_roster/${relawanId}`);
+  }
+}
+
+export async function toggleRelawanRosterCluster(item, actor) {
+  const nextCluster = item.cluster === 'Salimah' ? 'Umum' : 'Salimah';
+  const now = new Date().toISOString();
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'relawan_roster', item.relawanId), {
+      cluster: nextCluster,
+      updatedAt: now,
+    });
+    if (item.status === 'linked' && item.linkedUid) {
+      batch.update(doc(db, 'users', item.linkedUid), {
+        cluster: nextCluster,
+        updatedAt: now,
+      });
+    }
+    await batch.commit();
+    await writeAuditLog({
+      action: 'UPSERT_RELAWAN_ROSTER',
+      entityType: 'relawan_roster',
+      entityId: item.relawanId,
+      actor,
+      summary: `Ubah klaster ID ${item.relawanId} menjadi ${nextCluster}`,
+    });
+    return nextCluster;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `relawan_roster/${item.relawanId}`);
   }
 }
 
@@ -970,6 +1024,7 @@ export async function importRelawanRosterBatch(entries, existingRoster, actor) {
           relawanId: item.relawanId,
           label: String(item.label || '').slice(0, 120),
           proda: String(item.proda || '').slice(0, 60),
+          cluster: item.cluster === 'Salimah' ? 'Salimah' : 'Umum',
           status: 'available',
           linkedUid: '',
           linkedEmail: '',
@@ -1016,7 +1071,7 @@ export async function deleteRelawanRosterItem(item, actor) {
 
 export async function approveRelawanIdRequest(
   targetUser,
-  { amilId, proda, role, name },
+  { amilId, proda, role, name, cluster },
   existingRoster,
   actor
 ) {
@@ -1027,8 +1082,14 @@ export async function approveRelawanIdRequest(
   const finalProda = String(proda || targetUser.requestedProda || targetUser.proda || 'Pangkalpinang').trim().slice(0, 60);
   const finalName = String(name || targetUser.name || '').trim().slice(0, 120);
   const finalRole = role || targetUser.role || 'relawan';
-
   const existingRosterDoc = (existingRoster || []).find((r) => r.relawanId === finalId);
+  const finalCluster =
+    cluster === 'Salimah' || cluster === 'Umum'
+      ? cluster
+      : existingRosterDoc?.cluster === 'Salimah' || targetUser.requestedCluster === 'Salimah'
+      ? 'Salimah'
+      : 'Umum';
+
   if (
     existingRosterDoc &&
     existingRosterDoc.status === 'linked' &&
@@ -1048,10 +1109,12 @@ export async function approveRelawanIdRequest(
       amilId: finalId,
       proda: finalProda,
       role: finalRole,
+      cluster: finalCluster,
       active: true,
       idStatus: 'verified',
       requestedAmilId: '',
       requestedProda: '',
+      requestedCluster: '',
       requestNote: '',
       requestedAt: '',
       updatedAt: now,
@@ -1061,6 +1124,7 @@ export async function approveRelawanIdRequest(
       relawanId: finalId,
       label: existingRosterDoc?.label || finalName,
       proda: finalProda,
+      cluster: finalCluster,
       status: 'linked',
       linkedUid: targetUser.uid,
       linkedEmail: String(targetUser.email || '').toLowerCase(),
@@ -1077,9 +1141,9 @@ export async function approveRelawanIdRequest(
       entityType: 'user',
       entityId: targetUser.uid,
       actor,
-      summary: `Setujui aktivasi ${targetUser.email} -> ID ${finalId} (${finalRole}, Proda ${finalProda})${existingRosterDoc ? '' : ' [ID baru dibuat]'}`,
+      summary: `Setujui aktivasi ${targetUser.email} -> ID ${finalId} (${finalRole}, Proda ${finalProda}, Klaster ${finalCluster})${existingRosterDoc ? '' : ' [ID baru dibuat]'}`,
     });
-    return { finalId, createdNewRoster: !existingRosterDoc };
+    return { finalId, createdNewRoster: !existingRosterDoc, cluster: finalCluster };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `users/${targetUser.uid}`);
   }
@@ -1093,6 +1157,7 @@ export async function rejectRelawanIdRequest(targetUser, reason, actor) {
     await updateDoc(doc(db, 'users', targetUser.uid), {
       idStatus: 'unclaimed',
       requestedAmilId: '',
+      requestedCluster: '',
       requestNote: `Ditolak Admin: ${cleanReason}`.slice(0, 200),
       requestedAt: '',
       updatedAt: now,

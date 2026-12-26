@@ -21,6 +21,7 @@ export function parseRowsToRelawanEntries(rows) {
   let prodaCol = -1;
   let emailCol = -1;
   let roleCol = -1;
+  let clusterCol = -1;
 
   for (let i = 0; i < Math.min(10, rows.length); i++) {
     const row = rows[i] || [];
@@ -43,6 +44,7 @@ export function parseRowsToRelawanEntries(rows) {
       prodaCol = norm.findIndex((h) => h.includes('proda') || h.includes('wilayah') || h.includes('kab'));
       emailCol = norm.findIndex((h) => h.includes('email') || h.includes('gmail'));
       roleCol = norm.findIndex((h) => h === 'role' || h.includes('peran'));
+      clusterCol = norm.findIndex((h) => h.includes('klaster') || h.includes('cluster') || h.includes('salimah') || h.includes('komunitas'));
       break;
     }
   }
@@ -83,8 +85,10 @@ export function parseRowsToRelawanEntries(rows) {
       : rawRole.includes('operator') || rawRole.includes('keuangan')
       ? 'keuangan'
       : 'relawan';
+    const rawCluster = clusterCol >= 0 ? String(row[clusterCol] ?? '').trim().toLowerCase() : '';
+    const cluster = rawCluster.includes('salimah') || rawCluster === 'ya' || rawCluster === 'yes' ? 'Salimah' : 'Umum';
 
-    entries.push({ relawanId, label, proda, email, role });
+    entries.push({ relawanId, label, proda, email, role, cluster });
   }
 
   return { entries, duplicateCount, invalidCount };

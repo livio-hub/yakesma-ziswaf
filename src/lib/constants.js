@@ -63,10 +63,84 @@ export const DEFAULT_PROGRAM_LIST = [
 ];
 
 export const DEFAULT_BANK_ACCOUNTS = [
-  { bank: 'BSI', accountNumber: '7123456789', accountHolder: 'YAKESMA Bangka Belitung' },
-  { bank: 'BRI', accountNumber: '012301000456307', accountHolder: 'YAKESMA Bangka Belitung' },
-  { bank: 'Mandiri', accountNumber: '1400012345678', accountHolder: 'YAKESMA Bangka Belitung' },
+  {
+    bank: 'BSI Yakesma',
+    accountNumber: '7087589506',
+    accountHolder: 'YYS Kesejahteraan Madani',
+    cluster: 'Umum',
+  },
+  {
+    bank: 'BSI Yakesma Babel',
+    accountNumber: '7231422212',
+    accountHolder: 'Yakesma Babel',
+    cluster: 'Salimah',
+  },
+  {
+    bank: 'RZ',
+    accountNumber: '-',
+    accountHolder: 'RZ',
+    cluster: 'Umum',
+  },
 ];
+
+export const CLUSTERS = ['Umum', 'Salimah'];
+
+export const CLUSTER_META = {
+  Umum: {
+    label: 'Umum',
+    badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+  },
+  Salimah: {
+    label: 'Salimah',
+    badgeClass: 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200',
+  },
+};
+
+export function formatBankAccountValue(acc) {
+  if (!acc) return 'BSI Yakesma 7087589506';
+  const num = String(acc.accountNumber || '').trim();
+  if (!num || num === '-' || num.toLowerCase().includes('belum')) {
+    return String(acc.bank || 'Rekening').trim();
+  }
+  return `${String(acc.bank || '').trim()} ${num}`.trim();
+}
+
+export function getDefaultBankAccountValue(bankAccounts = DEFAULT_BANK_ACCOUNTS, userCluster = 'Umum') {
+  const list = Array.isArray(bankAccounts) && bankAccounts.length > 0 ? bankAccounts : DEFAULT_BANK_ACCOUNTS;
+  if (userCluster === 'Salimah') {
+    const salimahAcc = list.find((a) => a.cluster === 'Salimah')
+      || list.find((a) => String(a.accountNumber || '').includes('7231422212'))
+      || list.find((a) => String(a.accountHolder || '').toLowerCase().includes('babel'));
+    if (salimahAcc) return formatBankAccountValue(salimahAcc);
+  }
+  const umumAcc = list.find((a) => a.cluster !== 'Salimah') || list[0];
+  return formatBankAccountValue(umumAcc);
+}
+
+export function matchBankAccountForDonation(donation, bankAccounts = DEFAULT_BANK_ACCOUNTS) {
+  const dest = String(donation?.destinationAccount || '').trim();
+  const destLower = dest.toLowerCase();
+  if (donation?.paymentMethod === 'Cash' && !destLower.startsWith('setor tunai ke ')) {
+    return '__cash_operator__';
+  }
+  const list = Array.isArray(bankAccounts) ? bankAccounts : DEFAULT_BANK_ACCOUNTS;
+  // 1. Match by exact account number (>= 5 digits) first to avoid collisions between two BSI accounts
+  for (const acc of list) {
+    const digits = String(acc.accountNumber || '').replace(/\D/g, '');
+    if (digits.length >= 5 && dest.includes(digits)) {
+      return formatBankAccountValue(acc);
+    }
+  }
+  // 2. Fallback: match by longest bank name first so "BSI Yakesma Babel" matches before "BSI Yakesma"
+  const sortedByName = [...list].sort((a, b) => String(b.bank || '').length - String(a.bank || '').length);
+  for (const acc of sortedByName) {
+    const bankName = String(acc.bank || '').trim().toLowerCase();
+    if (bankName && destLower.includes(bankName)) {
+      return formatBankAccountValue(acc);
+    }
+  }
+  return '__other__';
+}
 
 export const DONOR_CATEGORIES = [
   'Perorangan',
