@@ -196,8 +196,6 @@ export function buildWhatsAppBszLink(donation) {
     itemLines,
     `*Total: ${rp(donation.totalAmount)}*`,
     '',
-    `Relawan Zakat: ${donation.amilName} (Proda ${donation.proda})`,
-    '',
     '_Semoga Allah memberikan pahala atas apa yang telah engkau berikan, menjadikannya berkah, dan menjadikannya pembersih harta. Aamiin._',
   ].join('\n');
 
