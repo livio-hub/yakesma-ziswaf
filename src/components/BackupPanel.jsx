@@ -259,7 +259,6 @@ export default function BackupPanel({
         'Kategori',
         'No WA',
         'Email',
-        'NPWP',
         'Rek Pengirim',
         'Metode',
         'Rekening Tujuan',
@@ -283,7 +282,6 @@ export default function BackupPanel({
         d.donorCategory,
         d.donorWa,
         d.donorEmail || '',
-        d.donorNpwp || '',
         d.senderAccountName || '',
         d.paymentMethod,
         d.destinationAccount,
@@ -301,13 +299,12 @@ export default function BackupPanel({
     const slug = timestampSlug();
     downloadCsvReport(
       `backup_donatur_panziswil_babel_${slug}.csv`,
-      ['Nama Donatur', 'Kategori', 'No WA', 'Email', 'NPWP', 'Alamat', 'Proda'],
+      ['Nama Donatur', 'Kategori', 'No WA', 'Email', 'Alamat', 'Proda'],
       donors.map((d) => [
         d.name,
         d.category,
         d.wa,
         d.email || '',
-        d.npwp || '',
         d.address || '',
         d.proda,
       ])

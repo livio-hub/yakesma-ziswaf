@@ -88,7 +88,6 @@ export function downloadBszPdf(donation) {
   const infoRows = [
     ['Diterima Dari', `${donation.donorName} (${donation.donorCategory})`],
     ['No. WhatsApp', donation.donorWa || '-'],
-    ['NPWP', donation.donorNpwp || '-'],
     ['Tanggal Donasi', `${fmtDate(donation.donationDate)}${donation.transferTime ? ' · ' + donation.transferTime : ''}`],
     ['Metode & Tujuan', `${donation.paymentMethod === 'Cash' ? 'Tunai (Cash)' : 'Transfer'} — ${donation.destinationAccount}`],
     ['Relawan Zakat', `${donation.amilName} (${donation.amilId}) · Proda ${donation.proda}`],
