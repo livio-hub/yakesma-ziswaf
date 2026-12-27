@@ -113,7 +113,7 @@ export function downloadBszPdf(donation) {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(51, 65, 85);
-  doc.text('Jenis Akad & Program', 14, y + 0.5);
+  doc.text('Jenis Akad', 14, y + 0.5);
   doc.text('Nominal', pageW - 14, y + 0.5, { align: 'right' });
   y += 7;
 
@@ -121,7 +121,7 @@ export function downloadBszPdf(donation) {
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(15, 23, 42);
   for (const item of donation.items || []) {
-    const title = `${item.akad} (${item.program})`;
+    const title = item.akad;
     const sub = item.note ? `Catatan: ${item.note}` : item.segment;
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
@@ -180,7 +180,7 @@ export function downloadBszPdf(donation) {
 export function buildWhatsAppBszLink(donation) {
   const phone = waToInternational(donation.donorWa);
   const itemLines = (donation.items || [])
-    .map((i) => `- ${i.akad} (${i.program}): ${rp(i.amount)}${i.note ? ` [${i.note}]` : ''}`)
+    .map((i) => `- ${i.akad}: ${rp(i.amount)}${i.note ? ` [${i.note}]` : ''}`)
     .join('\n');
 
   const msg = [

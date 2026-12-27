@@ -32,7 +32,6 @@ import AdminRosterSection from './AdminRosterSection';
 import ReceiptSeriesChart from './ReceiptSeriesChart';
 import {
   DonutChartCard,
-  HorizontalBarChartCard,
   VerticalColumnChartCard,
 } from './DashboardCharts';
 
@@ -233,19 +232,6 @@ export default function AdminPortal({
     const max = Math.max(...list.map((x) => x.total), 1);
     return { list, max };
   }, [scopedVerifiedDonations]);
-
-  // Per Program — scoped by selected account on Dashboard
-  const programStats = useMemo(() => {
-    const list = (settings.programList || []).map((prog) => {
-      const sum = scopedVerifiedDonations
-        .flatMap((d) => d.items || [])
-        .filter((it) => it.program === prog)
-        .reduce((acc, it) => acc + (Number(it.amount) || 0), 0);
-      return { program: prog, total: sum };
-    });
-    const max = Math.max(...list.map((x) => x.total), 1);
-    return { list, max };
-  }, [settings.programList, scopedVerifiedDonations]);
 
   const userClusterByUid = useMemo(() => {
     const map = new Map();
@@ -537,7 +523,7 @@ export default function AdminPortal({
                   Pelaporan Total & Masing-Masing Rekening
                 </div>
                 <div className="text-[11px] text-slate-500">
-                  Klik salah satu rekening untuk melihat rincian per Kab/Kota, Segmen Akad, dan Program khusus rekening tersebut.
+                  Klik salah satu rekening untuk melihat rincian per Kab/Kota, Segmen Akad, dan grafik series khusus rekening tersebut.
                 </div>
               </div>
             </div>
@@ -660,28 +646,17 @@ export default function AdminPortal({
           }))}
         />
 
-        {/* Segmen Akad (Donat) & Program (Batang Horizontal) */}
-        <div className="grid md:grid-cols-2 gap-4">
-          <DonutChartCard
-            title={`Rekap Per Segmen Akad${activeBucket ? ` (${activeBucket.label})` : ''}`}
-            items={segmentStats.list.map((s) => ({
-              key: s.seg,
-              label: s.seg,
-              value: s.total,
-              color: SEGMENT_HEX[s.seg] || '#059669',
-              barClass: SEGMENTS[s.seg]?.barClass || 'bg-emerald-600',
-            }))}
-          />
-
-          <HorizontalBarChartCard
-            title={`Rekap Per Program${activeBucket ? ` (${activeBucket.label})` : ''}`}
-            items={programStats.list.map((pr) => ({
-              key: pr.program,
-              label: pr.program,
-              value: pr.total,
-            }))}
-          />
-        </div>
+        {/* Segmen Akad — Grafik Donat */}
+        <DonutChartCard
+          title={`Rekap Per Segmen Akad${activeBucket ? ` (${activeBucket.label})` : ''}`}
+          items={segmentStats.list.map((s) => ({
+            key: s.seg,
+            label: s.seg,
+            value: s.total,
+            color: SEGMENT_HEX[s.seg] || '#059669',
+            barClass: SEGMENTS[s.seg]?.barClass || 'bg-emerald-600',
+          }))}
+        />
 
         {/* Klaster Salimah Bangka Belitung/PD — Grafik Batang Vertikal */}
         <VerticalColumnChartCard

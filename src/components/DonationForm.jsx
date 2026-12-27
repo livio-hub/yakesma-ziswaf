@@ -495,34 +495,18 @@ export default function DonationForm({
                   </select>
                 </div>
 
-                <div className="grid sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Program</label>
-                    <select
-                      value={item.program}
-                      onChange={(e) => updateItem(idx, { program: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white focus:outline-none focus:border-emerald-600"
-                    >
-                      {(settings.programList || []).map((p) => (
-                        <option key={p} value={p}>
-                          {p}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Nominal (Rp) <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      value={item.amount}
-                      onChange={(e) => updateItem(idx, { amount: e.target.value.replace(/\D/g, '') })}
-                      placeholder="Contoh: 100000"
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-bold tabular-nums focus:outline-none focus:border-emerald-600"
-                    />
-                  </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Nominal (Rp) <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={item.amount}
+                    onChange={(e) => updateItem(idx, { amount: e.target.value.replace(/\D/g, '') })}
+                    placeholder="Contoh: 100000"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-bold tabular-nums focus:outline-none focus:border-emerald-600"
+                  />
                 </div>
 
                 <div>
@@ -783,7 +767,7 @@ export default function DonationForm({
                 <div className="min-w-0">
                   <div className="font-semibold text-slate-900">{it.akad}</div>
                   <div className="text-xs text-slate-500">
-                    {it.segment} · {it.program}
+                    {it.segment}
                     {it.note ? ` · ${it.note}` : ''}
                   </div>
                 </div>

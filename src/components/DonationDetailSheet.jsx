@@ -96,7 +96,7 @@ export default function DonationDetailSheet({
         'Uang tunai belum diserahkan ke operator',
         'Nominal uang fisik tidak sesuai laporan',
         'Foto kuitansi buram / tidak terbaca',
-        'Jenis akad atau program tidak sesuai',
+        'Jenis akad atau nominal tidak sesuai',
       ]
     : [
         'Dana belum masuk di mutasi rekening koran',
@@ -213,10 +213,9 @@ export default function DonationDetailSheet({
                     </span>
                     <span className="font-semibold text-slate-900">{it.akad}</span>
                   </div>
-                  <div className="text-xs text-slate-500 mt-0.5">
-                    {it.program}
-                    {it.note ? ` · ${it.note}` : ''}
-                  </div>
+                  {it.note && (
+                    <div className="text-xs text-slate-500 mt-0.5">{it.note}</div>
+                  )}
                 </div>
                 <div className="font-bold tabular-nums whitespace-nowrap">{rp(it.amount)}</div>
               </div>

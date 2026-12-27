@@ -287,7 +287,7 @@ export default function BackupPanel({
         d.senderAccountName || '',
         d.paymentMethod,
         d.destinationAccount,
-        (d.items || []).map((i) => `${i.akad} (${i.program}): ${i.amount}`).join(' | '),
+        (d.items || []).map((i) => `${i.akad}: ${i.amount}`).join(' | '),
         d.totalAmount,
         d.verifiedByName || '',
         d.verifiedAt || '',
