@@ -129,7 +129,7 @@ export default function RelawanActivationGate({
               <h1 className="font-bold text-lg text-slate-900">
                 {isPending && !editingPending
                   ? 'Menunggu Persetujuan Admin'
-                  : 'Aktivasi Akun Relawan Amil'}
+                  : 'Aktivasi Akun Relawan Zakat'}
               </h1>
               <p className="text-xs sm:text-sm text-slate-600 mt-0.5 leading-relaxed">
                 {isPending && !editingPending

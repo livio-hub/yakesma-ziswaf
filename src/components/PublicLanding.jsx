@@ -53,7 +53,6 @@ export default function PublicLanding({ settings, onSignIn, authState }) {
             </div>
             <div className="min-w-0">
               <div className="font-bold text-slate-900 leading-tight truncate">Panziswil Babel</div>
-              <div className="text-xs text-slate-500 truncate">YAKESMA Wilayah Kepulauan Bangka Belitung</div>
             </div>
           </div>
           <button
@@ -78,7 +77,7 @@ export default function PublicLanding({ settings, onSignIn, authState }) {
             Panziswil Babel — Sistem Pencatatan & Verifikasi Zakat, Infak, Wakaf, dan Sedekah
           </h1>
           <p className="text-emerald-50 text-sm sm:text-base mt-3 max-w-2xl leading-relaxed">
-            Memudahkan Relawan Amil 7 Kab/Kota Bangka Belitung melaporkan donasi transfer maupun tunai, Operator Keuangan memverifikasi mutasi rekening koran, serta Donatur memantau status dan mengunduh BSZ.
+            Memudahkan Relawan Zakat 7 Kab/Kota Bangka Belitung melaporkan donasi transfer maupun tunai, Operator Keuangan memverifikasi mutasi rekening koran, serta Donatur memantau status dan mengunduh BSZ.
           </p>
 
           <div className="mt-6 flex flex-wrap items-center gap-3">
@@ -248,7 +247,7 @@ export default function PublicLanding({ settings, onSignIn, authState }) {
                   <HeartHandshake className="w-5 h-5" />
                 </div>
                 <div>
-                  <h2 className="font-bold text-base">Rekening Resmi YAKESMA</h2>
+                  <h2 className="font-bold text-base">Rekening Resmi ZISWAF</h2>
                   <p className="text-xs text-slate-500">Salin nomor rekening untuk transfer donasi</p>
                 </div>
               </div>
@@ -303,7 +302,7 @@ export default function PublicLanding({ settings, onSignIn, authState }) {
                 Alur Pencatatan Otomatis
               </div>
               <ol className="list-decimal pl-5 space-y-1.5 text-xs sm:text-sm text-slate-600">
-                <li>Relawan Amil melapor donasi transfer maupun tunai langsung dari HP (status <b>PENDING</b>).</li>
+                <li>Relawan Zakat melapor donasi transfer maupun tunai langsung dari HP (status <b>PENDING</b>).</li>
                 <li>Operator Keuangan mencocokkan mutasi CSV bank atau serah terima tunai lalu klik <b>SAH</b>.</li>
                 <li>BSZ PDF terbit otomatis, siap dikirim ke WhatsApp donatur, dan capaian target Rp 6 juta langsung terbarui.</li>
               </ol>

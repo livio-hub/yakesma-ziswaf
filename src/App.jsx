@@ -9,11 +9,13 @@ import {
   FileText,
   Home,
   LogOut,
+  Menu,
   PlusCircle,
   Settings,
   Target,
   User,
   Users,
+  X,
 } from 'lucide-react';
 import { DEFAULT_APP_SETTINGS, ROLE_META } from './lib/constants';
 import { auth, logoutUser, signInWithGoogle } from './lib/firebase';
@@ -80,6 +82,8 @@ export default function App() {
 
   const [activeWorkspace, setActiveWorkspace] = useState('relawan');
   const [activeTab, setActiveTab] = useState('beranda');
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [initialPay, setInitialPay] = useState('Transfer');
   const [editDonation, setEditDonation] = useState(null);
   const [selectedDetail, setSelectedDetail] = useState(null); // { donation, matchedInfo }
@@ -323,128 +327,244 @@ export default function App() {
 
   const tabs = WORKSPACE_TABS[activeWorkspace] || WORKSPACE_TABS.relawan;
   const roleMeta = ROLE_META[profile.role] || ROLE_META.relawan;
+  const activeTabObj = tabs.find((t) => t.key === activeTab) || tabs[0];
+  const hasAnyPendingBadge =
+    (allowedWorkspaces.includes('admin') && pendingApprovalCount > 0) ||
+    (allowedWorkspaces.includes('keuangan') && pendingBadgeCount > 0);
 
-  return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col lg:flex-row">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-slate-200 p-4 justify-between">
-        <div className="space-y-5">
-          <div className="flex items-center gap-2.5 px-1">
+  const renderSidebarBody = (isMobile = false) => (
+    <>
+      <div className="space-y-5 overflow-y-auto pr-0.5">
+        <div className="flex items-center justify-between gap-2 px-1">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {!isMobile && (
+              <button
+                type="button"
+                onClick={() => setDesktopSidebarOpen(false)}
+                className="w-8 h-8 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-600 grid place-items-center shrink-0 transition"
+                aria-label="Tutup menu samping"
+                title="Sembunyikan menu"
+              >
+                <Menu className="w-4 h-4" />
+              </button>
+            )}
             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white font-bold grid place-items-center shrink-0">
               P
             </div>
             <div className="min-w-0">
               <div className="font-bold text-sm leading-tight truncate">Panziswil Babel</div>
-              <div className="text-[11px] text-slate-500 truncate">YAKESMA Bangka Belitung</div>
             </div>
           </div>
-
-          {allowedWorkspaces.length > 1 && (
-            <div className="space-y-1">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-2">
-                Portal Kerja
-              </div>
-              <div className="grid gap-1">
-                {allowedWorkspaces.map((ws) => (
-                  <button
-                    key={ws}
-                    onClick={() => switchWorkspace(ws)}
-                    className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold transition flex items-center justify-between ${
-                      activeWorkspace === ws
-                        ? 'bg-emerald-50 text-emerald-700'
-                        : 'text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    <span>
-                      {ws === 'admin'
-                        ? 'Admin & Pimpinan'
-                        : ws === 'keuangan'
-                        ? 'Operator Keuangan'
-                        : 'Relawan Amil'}
-                    </span>
-                    {ws === 'admin' && pendingApprovalCount > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px]">
-                        {pendingApprovalCount}
-                      </span>
-                    )}
-                    {ws === 'keuangan' && pendingBadgeCount > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px]">
-                        {pendingBadgeCount}
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            </div>
+          {isMobile && (
+            <button
+              type="button"
+              onClick={() => setMobileDrawerOpen(false)}
+              className="w-8 h-8 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-600 grid place-items-center shrink-0"
+              aria-label="Tutup menu"
+            >
+              <X className="w-4 h-4" />
+            </button>
           )}
+        </div>
 
+        {allowedWorkspaces.length > 1 && (
           <div className="space-y-1">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-2">Menu</div>
-            {tabs.map((t) => {
-              const Icon = t.icon;
-              return (
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-2">
+              Portal Kerja
+            </div>
+            <div className="grid gap-1">
+              {allowedWorkspaces.map((ws) => (
                 <button
-                  key={t.key}
-                  onClick={() => setActiveTab(t.key)}
-                  className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
-                    activeTab === t.key
-                      ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'text-slate-600 hover:bg-slate-100'
+                  key={ws}
+                  onClick={() => {
+                    switchWorkspace(ws);
+                    if (isMobile) setMobileDrawerOpen(false);
+                  }}
+                  className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold transition flex items-center justify-between ${
+                    activeWorkspace === ws
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : 'text-slate-600 hover:bg-slate-50'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5">
-                    <Icon className="w-4 h-4" />
-                    {t.label}
+                  <span>
+                    {ws === 'admin'
+                      ? 'Admin & Pimpinan'
+                      : ws === 'keuangan'
+                      ? 'Operator Keuangan'
+                      : 'Relawan Zakat'}
                   </span>
-                  {t.key === 'antrean' && pendingBadgeCount > 0 && (
-                    <span
-                      className={`px-1.5 py-0.5 rounded-full text-[10px] ${
-                        activeTab === t.key ? 'bg-white text-emerald-700' : 'bg-rose-600 text-white'
-                      }`}
-                    >
-                      {pendingBadgeCount}
-                    </span>
-                  )}
-                  {t.key === 'pengguna' && pendingApprovalCount > 0 && (
-                    <span
-                      className={`px-1.5 py-0.5 rounded-full text-[10px] ${
-                        activeTab === t.key ? 'bg-white text-emerald-700' : 'bg-amber-500 text-white'
-                      }`}
-                    >
+                  {ws === 'admin' && pendingApprovalCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px]">
                       {pendingApprovalCount}
                     </span>
                   )}
+                  {ws === 'keuangan' && pendingBadgeCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px]">
+                      {pendingBadgeCount}
+                    </span>
+                  )}
                 </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="pt-4 border-t border-slate-200 space-y-2.5">
-          <div className="px-1">
-            <div className="font-bold text-xs text-slate-900 truncate">{profile.name}</div>
-            <div className="text-[11px] text-slate-500 truncate">
-              {profile.amilId} · Proda {profile.proda}
+              ))}
             </div>
-            <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${roleMeta.badgeClass}`}>
-              {roleMeta.label}
-            </span>
           </div>
-          <button
-            onClick={handleLogout}
-            className="w-full py-2 px-3 rounded-xl border border-slate-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 text-xs font-semibold text-slate-600 inline-flex items-center justify-center gap-1.5 transition"
-          >
-            <LogOut className="w-3.5 h-3.5" /> Keluar
-          </button>
+        )}
+
+        <div className="space-y-1">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-2">Menu</div>
+          {tabs.map((t) => {
+            const Icon = t.icon;
+            return (
+              <button
+                key={t.key}
+                onClick={() => {
+                  if (t.key === 'input' && activeTab !== 'input') {
+                    setEditDonation(null);
+                  }
+                  setActiveTab(t.key);
+                  if (isMobile) setMobileDrawerOpen(false);
+                }}
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
+                  activeTab === t.key
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Icon className="w-4 h-4" />
+                  {t.label}
+                </span>
+                {t.key === 'antrean' && pendingBadgeCount > 0 && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] ${
+                      activeTab === t.key ? 'bg-white text-emerald-700' : 'bg-rose-600 text-white'
+                    }`}
+                  >
+                    {pendingBadgeCount}
+                  </span>
+                )}
+                {t.key === 'pengguna' && pendingApprovalCount > 0 && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] ${
+                      activeTab === t.key ? 'bg-white text-emerald-700' : 'bg-amber-500 text-white'
+                    }`}
+                  >
+                    {pendingApprovalCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
-      </aside>
+      </div>
+
+      <div className="pt-4 border-t border-slate-200 space-y-2.5 shrink-0">
+        <div className="px-1">
+          <div className="font-bold text-xs text-slate-900 truncate">{profile.name}</div>
+          <div className="text-[11px] text-slate-500 truncate">
+            {profile.amilId} · Proda {profile.proda}
+          </div>
+          <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${roleMeta.badgeClass}`}>
+            {roleMeta.label}
+          </span>
+        </div>
+        <button
+          onClick={() => {
+            setMobileDrawerOpen(false);
+            handleLogout();
+          }}
+          className="w-full py-2 px-3 rounded-xl border border-slate-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 text-xs font-semibold text-slate-600 inline-flex items-center justify-center gap-1.5 transition"
+        >
+          <LogOut className="w-3.5 h-3.5" /> Keluar
+        </button>
+      </div>
+    </>
+  );
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col lg:flex-row">
+      {/* Mobile Left Burger Drawer */}
+      {mobileDrawerOpen && (
+        <div className="lg:hidden fixed inset-0 z-50 flex">
+          <div
+            className="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"
+            onClick={() => setMobileDrawerOpen(false)}
+          />
+          <aside className="relative z-10 w-72 max-w-[85vw] bg-white h-full border-r border-slate-200 p-4 flex flex-col justify-between shadow-2xl">
+            {renderSidebarBody(true)}
+          </aside>
+        </div>
+      )}
+
+      {/* Desktop Left Sidebar (collapsible via burger button) */}
+      {desktopSidebarOpen && (
+        <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-slate-200 p-4 justify-between z-30">
+          {renderSidebarBody(false)}
+        </aside>
+      )}
 
       {/* Main Content Area */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-h-screen">
-        {/* Mobile Header */}
-        <header className="lg:hidden sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-4 py-3 space-y-2.5">
+      <div
+        className={`flex-1 flex flex-col min-h-screen transition-all ${
+          desktopSidebarOpen ? 'lg:pl-64' : 'lg:pl-0'
+        }`}
+      >
+        {/* Desktop Top Bar when left sidebar is collapsed */}
+        {!desktopSidebarOpen && (
+          <header className="hidden lg:flex sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-5 h-14 items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setDesktopSidebarOpen(true)}
+                className="relative w-9 h-9 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700 grid place-items-center shrink-0 transition"
+                aria-label="Buka menu samping"
+                title="Buka menu"
+              >
+                <Menu className="w-4 h-4" />
+                {hasAnyPendingBadge && (
+                  <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-600" />
+                )}
+              </button>
+              <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white font-bold text-sm grid place-items-center shrink-0">
+                P
+              </div>
+              <div className="font-bold text-sm text-slate-900 truncate">Panziswil Babel</div>
+              {activeTabObj && (
+                <span className="text-xs text-slate-400">· {activeTabObj.label}</span>
+              )}
+            </div>
+            <div className="flex items-center gap-3 shrink-0">
+              <div className="text-right">
+                <div className="text-xs font-bold text-slate-900 leading-tight">{profile.name}</div>
+                <div className="text-[11px] text-slate-500">
+                  {profile.amilId} · Proda {profile.proda}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 text-xs font-semibold text-slate-600 transition"
+              >
+                <LogOut className="w-3.5 h-3.5" /> Keluar
+              </button>
+            </div>
+          </header>
+        )}
+
+        {/* Mobile Header with Left Burger Button */}
+        <header className="lg:hidden sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-3.5 py-2.5 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileDrawerOpen(true)}
+                className="relative w-9 h-9 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700 grid place-items-center shrink-0"
+                aria-label="Buka menu navigasi"
+              >
+                <Menu className="w-5 h-5" />
+                {hasAnyPendingBadge && (
+                  <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-600" />
+                )}
+              </button>
               <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white font-bold text-sm grid place-items-center shrink-0">
                 P
               </div>
@@ -478,7 +598,7 @@ export default function App() {
                     ? `Admin${pendingApprovalCount ? ` (${pendingApprovalCount})` : ''}`
                     : ws === 'keuangan'
                     ? `Operator${pendingBadgeCount ? ` (${pendingBadgeCount})` : ''}`
-                    : 'Relawan'}
+                    : 'Relawan Zakat'}
                 </button>
               ))}
             </div>

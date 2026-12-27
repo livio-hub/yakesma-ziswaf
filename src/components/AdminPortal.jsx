@@ -57,7 +57,7 @@ export default function AdminPortal({
   const [newBank, setNewBank] = useState({
     bank: '',
     accountNumber: '',
-    accountHolder: 'YAKESMA Bangka Belitung',
+    accountHolder: 'Panziswil Babel',
     cluster: 'Umum',
   });
   const [newAkad, setNewAkad] = useState({ name: '', segment: 'Infak/Sedekah', defaultProgram: 'Umum' });
@@ -161,7 +161,7 @@ export default function AdminPortal({
     [scopedVerifiedDonations]
   );
 
-  // Per Relawan Amil stats
+  // Per Relawan Zakat stats
   const amilStats = useMemo(() => {
     const relawanUsers = users.filter((u) => u.active !== false);
     return relawanUsers
@@ -374,7 +374,7 @@ export default function AdminPortal({
         a.evalTarget.diffText,
       ])
     );
-    showToast('Laporan Target Relawan Amil diunduh.');
+    showToast('Laporan Target Relawan Zakat diunduh.');
   };
 
   const exportAllTransactions = () => {
@@ -961,7 +961,7 @@ export default function AdminPortal({
                           }
                           className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs disabled:bg-slate-100"
                         >
-                          <option value="relawan">Relawan Amil</option>
+                          <option value="relawan">Relawan Zakat</option>
                           <option value="keuangan">Operator Keuangan</option>
                           <option value="admin">Admin / Pimpinan</option>
                         </select>
@@ -1318,7 +1318,7 @@ export default function AdminPortal({
             onClick={() => {
               if (!newBank.bank.trim() || !newBank.accountNumber.trim()) return;
               setDraft((p) => ({ ...p, bankAccounts: [...(p.bankAccounts || []), { ...newBank }] }));
-              setNewBank({ bank: '', accountNumber: '', accountHolder: 'YAKESMA Bangka Belitung', cluster: 'Umum' });
+              setNewBank({ bank: '', accountNumber: '', accountHolder: 'Panziswil Babel', cluster: 'Umum' });
             }}
             className="inline-flex items-center justify-center gap-1 rounded-xl border border-emerald-600 text-emerald-700 font-semibold text-xs py-2"
           >

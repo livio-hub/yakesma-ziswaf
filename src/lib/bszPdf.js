@@ -72,7 +72,7 @@ export function downloadBszPdf(donation) {
   doc.text('PANZISWIL BABEL', 12, 12);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  doc.text('YAKESMA — Wilayah Kepulauan Bangka Belitung', 12, 18);
+  doc.text('Panitia ZISWAF Wilayah Kepulauan Bangka Belitung', 12, 18);
   doc.text('Bukti Setor Zakat, Infak, Sedekah & Wakaf (BSZ)', 12, 23);
 
   doc.setFont('helvetica', 'bold');
@@ -91,7 +91,7 @@ export function downloadBszPdf(donation) {
     ['NPWP', donation.donorNpwp || '-'],
     ['Tanggal Donasi', `${fmtDate(donation.donationDate)}${donation.transferTime ? ' · ' + donation.transferTime : ''}`],
     ['Metode & Tujuan', `${donation.paymentMethod === 'Cash' ? 'Tunai (Cash)' : 'Transfer'} — ${donation.destinationAccount}`],
-    ['Relawan / Wilayah', `${donation.amilName} (${donation.amilId}) · Proda ${donation.proda}`],
+    ['Relawan Zakat', `${donation.amilName} (${donation.amilId}) · Proda ${donation.proda}`],
   ];
 
   doc.setFontSize(8.5);
@@ -171,7 +171,7 @@ export function downloadBszPdf(donation) {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7);
   doc.setTextColor(148, 163, 184);
-  doc.text('Dokumen ini diterbitkan secara elektronik oleh Panziswil Babel (YAKESMA Kepulauan Bangka Belitung).', pageW / 2, 200, { align: 'center' });
+  doc.text('Dokumen ini diterbitkan secara elektronik oleh Panziswil Babel (Kepulauan Bangka Belitung).', pageW / 2, 200, { align: 'center' });
 
   const safeName = (donation.bszNumber || donation.regNo || 'BSZ').replace(/[^\w-]+/g, '_');
   doc.save(`${safeName}.pdf`);
@@ -186,7 +186,7 @@ export function buildWhatsAppBszLink(donation) {
   const msg = [
     `Assalamu'alaikum Bapak/Ibu *${donation.donorName}*,`,
     '',
-    `Alhamdulillah, donasi ZISWAF Anda melalui *Panziswil Babel (YAKESMA Bangka Belitung)* telah *TERVERIFIKASI (SAH)*:`,
+    `Alhamdulillah, donasi ZISWAF Anda melalui *Panziswil Babel* telah *TERVERIFIKASI (SAH)*:`,
     '',
     `No. BSZ: *${donation.bszNumber || '-'}*`,
     `No. Registrasi: ${donation.regNo}`,
@@ -197,7 +197,7 @@ export function buildWhatsAppBszLink(donation) {
     itemLines,
     `*Total: ${rp(donation.totalAmount)}*`,
     '',
-    `Relawan Amil: ${donation.amilName} (Proda ${donation.proda})`,
+    `Relawan Zakat: ${donation.amilName} (Proda ${donation.proda})`,
     '',
     '_Semoga Allah memberikan pahala atas apa yang telah engkau berikan, menjadikannya berkah, dan menjadikannya pembersih harta. Aamiin._',
   ].join('\n');

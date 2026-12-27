@@ -508,7 +508,7 @@ export default function AdminRosterSection({
                         onChange={(e) => setDraftField(u.uid, u, { role: e.target.value })}
                         className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                       >
-                        <option value="relawan">Relawan Amil</option>
+                        <option value="relawan">Relawan Zakat</option>
                         <option value="keuangan">Operator Keuangan</option>
                         <option value="admin">Admin / Pimpinan</option>
                       </select>
@@ -764,7 +764,7 @@ export default function AdminRosterSection({
                 onChange={(e) => setAddForm((p) => ({ ...p, role: e.target.value }))}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:outline-none focus:border-emerald-600"
               >
-                <option value="relawan">Relawan Amil</option>
+                <option value="relawan">Relawan Zakat</option>
                 <option value="keuangan">Operator Keuangan</option>
                 <option value="admin">Admin / Pimpinan</option>
               </select>

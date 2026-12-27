@@ -194,7 +194,7 @@ export const STATUS_META = {
 };
 
 export const ROLE_META = {
-  relawan: { label: 'Relawan Amil', badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  relawan: { label: 'Relawan Zakat', badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   keuangan: { label: 'Operator Keuangan', badgeClass: 'bg-sky-50 text-sky-700 border-sky-200' },
   admin: { label: 'Admin / Pimpinan', badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
 };
