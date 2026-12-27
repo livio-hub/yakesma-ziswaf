@@ -207,32 +207,6 @@ export default function AdminPortal({
       .sort((a, b) => b.achieved - a.achieved);
   }, [users, verifiedDonations, settings.targetAmount]);
 
-  // Per Proda (7 Kab/Kota + Prowil) — scoped by selected account on Dashboard
-  const prodaStats = useMemo(() => {
-    const list = (settings.prodaList || []).map((p) => {
-      const sum = scopedVerifiedDonations
-        .filter((d) => d.proda === p.name)
-        .reduce((acc, d) => acc + (Number(d.totalAmount) || 0), 0);
-      return { name: p.name, code: p.code, total: sum };
-    });
-    const max = Math.max(...list.map((x) => x.total), 1);
-    return { list, max };
-  }, [settings.prodaList, scopedVerifiedDonations]);
-
-  // Per Segmen Akad — scoped by selected account on Dashboard
-  const segmentStats = useMemo(() => {
-    const keys = Object.keys(SEGMENTS);
-    const list = keys.map((seg) => {
-      const sum = scopedVerifiedDonations
-        .flatMap((d) => d.items || [])
-        .filter((it) => it.segment === seg)
-        .reduce((acc, it) => acc + (Number(it.amount) || 0), 0);
-      return { seg, total: sum };
-    });
-    const max = Math.max(...list.map((x) => x.total), 1);
-    return { list, max };
-  }, [scopedVerifiedDonations]);
-
   const userClusterByUid = useMemo(() => {
     const map = new Map();
     users.forEach((u) => map.set(u.uid, u.cluster === 'Salimah' ? 'Salimah' : 'Umum'));
@@ -248,6 +222,36 @@ export default function AdminPortal({
     });
     return map;
   }, [users]);
+
+  // Per Proda (7 Kab/Kota + Prowil) — relawan klaster Umum saja (terpisah dari Salimah)
+  const prodaStats = useMemo(() => {
+    const umumDonations = scopedVerifiedDonations.filter(
+      (d) => userClusterByUid.get(d.amilUid) !== 'Salimah'
+    );
+    const list = (settings.prodaList || []).map((p) => {
+      const sum = umumDonations
+        .filter((d) => d.proda === p.name)
+        .reduce((acc, d) => acc + (Number(d.totalAmount) || 0), 0);
+      return { name: p.name, code: p.code, total: sum };
+    });
+    const totalAll = list.reduce((s, x) => s + x.total, 0);
+    const max = Math.max(...list.map((x) => x.total), 1);
+    return { list, totalAll, max };
+  }, [settings.prodaList, scopedVerifiedDonations, userClusterByUid]);
+
+  // Per Segmen Akad — scoped by selected account on Dashboard
+  const segmentStats = useMemo(() => {
+    const keys = Object.keys(SEGMENTS);
+    const list = keys.map((seg) => {
+      const sum = scopedVerifiedDonations
+        .flatMap((d) => d.items || [])
+        .filter((it) => it.segment === seg)
+        .reduce((acc, it) => acc + (Number(it.amount) || 0), 0);
+      return { seg, total: sum };
+    });
+    const max = Math.max(...list.map((x) => x.total), 1);
+    return { list, max };
+  }, [scopedVerifiedDonations]);
 
   // Per Salimah Bangka Belitung/PD stats (from Salimah cluster relawan)
   const salimahPdStats = useMemo(() => {
@@ -369,12 +373,14 @@ export default function AdminPortal({
   };
 
   const exportByProda = () => {
+    const rows = prodaStats.list.map((p) => [p.name, p.code, p.total]);
+    rows.push(['TOTAL PRODA (UMUM)', '-', prodaStats.totalAll]);
     downloadCsvReport(
-      'laporan_panziswil_babel_per_kab_kota.csv',
-      ['Wilayah / Proda', 'Kode', 'Total Terverifikasi (Rp)'],
-      prodaStats.list.map((p) => [p.name, p.code, p.total])
+      'laporan_panziswil_babel_per_kab_kota_umum.csv',
+      ['Wilayah / Proda (Klaster Umum)', 'Kode', 'Total Terverifikasi SAH (Rp)'],
+      rows
     );
-    showToast('Laporan per 7 Kab/Kota + Prowil diunduh.');
+    showToast('Laporan per 7 Kab/Kota + Prowil (Klaster Umum) diunduh.');
   };
 
   const exportByAmil = () => {
@@ -633,10 +639,10 @@ export default function AdminPortal({
           </div>
         </div>
 
-        {/* 7 Kab/Kota Babel + Prowil — Grafik Batang Vertikal */}
+        {/* 7 Kab/Kota Babel + Prowil (Klaster Umum) — Grafik Batang Vertikal */}
         <VerticalColumnChartCard
           title={`Perolehan 7 Kab/Kota Babel + Prowil${activeBucket ? ` (${activeBucket.label})` : ''}`}
-          subtitle="Perbandingan capaian SAH antar wilayah Proda & Prowil"
+          subtitle={`Khusus relawan klaster Umum (terpisah dari Salimah) · Total Proda Umum: ${rp(prodaStats.totalAll)}`}
           accent="indigo"
           items={prodaStats.list.map((p) => ({
             key: p.name,
