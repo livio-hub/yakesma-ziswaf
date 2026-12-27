@@ -57,7 +57,7 @@ export default function RelawanActivationGate({
     setError('');
     const cleanedId = hasExistingId ? normalizeRelawanId(manualId) : '';
     if (hasExistingId && cleanedId.length < 2) {
-      setError('Ketik ID Relawan Anda (minimal 2 karakter, contoh: AAS01), atau pilih opsi "Relawan baru / belum punya ID".');
+      setError('Ketik ID Relawan Anda (minimal 2 karakter, contoh: OKE01), atau pilih opsi "Relawan baru / belum punya ID".');
       return;
     }
 
@@ -249,7 +249,7 @@ export default function RelawanActivationGate({
                     required
                     value={manualId}
                     onChange={(e) => setManualId(e.target.value.toUpperCase())}
-                    placeholder="Ketik ID Relawan Anda, contoh: AAS01"
+                    placeholder="Ketik ID Relawan Anda, contoh: OKE01"
                     className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono font-semibold uppercase tracking-wide focus:outline-none focus:border-emerald-600"
                   />
                   <p className="text-[11px] text-slate-500 mt-1">
