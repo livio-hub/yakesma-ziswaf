@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Database,
   FileSpreadsheet,
@@ -45,6 +47,8 @@ export default function AdminRosterSection({
   const [rejectReason, setRejectReason] = useState('');
   const [busyUid, setBusyUid] = useState('');
   const [togglingId, setTogglingId] = useState('');
+  const [showUnclaimed, setShowUnclaimed] = useState(false);
+  const [unclaimedEditUid, setUnclaimedEditUid] = useState(null);
 
   // Unified Add User / Relawan ID form
   const [addForm, setAddForm] = useState({
@@ -594,8 +598,162 @@ export default function AdminRosterSection({
             })}
 
             {unclaimedUsers.length > 0 && (
-              <div className="px-4 py-3 bg-slate-50/70 text-xs text-slate-600">
-                <b>{unclaimedUsers.length} pengguna Google</b> baru login namun belum mengirim pengajuan ID (Anda tetap bisa langsung mengatur ID-nya di daftar pengguna di bawah).
+              <div className="bg-slate-50/70 text-xs text-slate-700">
+                <button
+                  type="button"
+                  onClick={() => setShowUnclaimed((v) => !v)}
+                  className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-amber-50/60 transition"
+                >
+                  <span>
+                    <b>{unclaimedUsers.length} pengguna Google</b> baru login namun belum mengirim pengajuan ID.{' '}
+                    <span className="text-amber-800 font-semibold underline">
+                      {showUnclaimed ? 'Sembunyikan daftar' : 'Klik untuk lihat daftar & atur ID langsung'}
+                    </span>
+                  </span>
+                  {showUnclaimed ? (
+                    <ChevronUp className="w-4 h-4 text-amber-700 shrink-0" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-amber-700 shrink-0" />
+                  )}
+                </button>
+
+                {showUnclaimed && (
+                  <div className="divide-y divide-slate-200 border-t border-amber-200/70 bg-white">
+                    {unclaimedUsers.map((u) => {
+                      const draft = getDraft(u);
+                      const isExpanded = unclaimedEditUid === u.uid;
+                      return (
+                        <div key={u.uid} className="px-4 py-3 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="font-bold text-slate-900 truncate">{u.name || '-'}</div>
+                              <div className="text-[11px] text-slate-500 truncate">
+                                {u.email}
+                                {u.createdAt ? ` · Login ${fmtDateTime(u.createdAt)}` : ''}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setUnclaimedEditUid(isExpanded ? null : u.uid)}
+                              className="px-3 py-1.5 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-[11px] font-semibold shrink-0"
+                            >
+                              {isExpanded ? 'Tutup' : 'Atur ID & Aktifkan'}
+                            </button>
+                          </div>
+
+                          {isExpanded && (
+                            <div className="space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                              <div className="grid sm:grid-cols-4 gap-2">
+                                <div>
+                                  <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                                    ID Relawan Final *
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={draft.amilId}
+                                    onChange={(e) =>
+                                      setDraftField(u.uid, u, { amilId: e.target.value.toUpperCase() })
+                                    }
+                                    placeholder="Misal: OKE01"
+                                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono font-semibold uppercase"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                                    Klaster
+                                  </label>
+                                  <select
+                                    value={draft.cluster || 'Umum'}
+                                    onChange={(e) => {
+                                      const nextC = e.target.value;
+                                      setDraftField(u.uid, u, {
+                                        cluster: nextC,
+                                        salimahPd:
+                                          nextC === 'Salimah'
+                                            ? (draft.salimahPd || SALIMAH_PD_LIST[0])
+                                            : '',
+                                      });
+                                    }}
+                                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                                  >
+                                    <option value="Umum">Umum</option>
+                                    <option value="Salimah">Salimah</option>
+                                  </select>
+                                </div>
+                                {draft.cluster === 'Salimah' ? (
+                                  <div>
+                                    <label className="block text-[10px] font-semibold text-fuchsia-700 mb-1">
+                                      Salimah PW/PD
+                                    </label>
+                                    <select
+                                      value={draft.salimahPd || SALIMAH_PD_LIST[0]}
+                                      onChange={(e) =>
+                                        setDraftField(u.uid, u, { salimahPd: e.target.value })
+                                      }
+                                      className="w-full rounded-lg border border-fuchsia-300 bg-white px-2.5 py-1.5 text-xs"
+                                    >
+                                      {SALIMAH_PD_LIST.map((pd) => (
+                                        <option key={pd} value={pd}>
+                                          {pd === 'PD Pangkalpinang' ? 'PD Pangkal Pinang' : pd}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                ) : (
+                                  <div>
+                                    <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                                      Asal Domisili
+                                    </label>
+                                    <select
+                                      value={draft.proda}
+                                      onChange={(e) =>
+                                        setDraftField(u.uid, u, { proda: e.target.value })
+                                      }
+                                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                                    >
+                                      {(settings.prodaList || []).map((p) => (
+                                        <option key={p.name} value={p.name}>
+                                          {p.name}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                )}
+                                <div>
+                                  <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                                    Peran
+                                  </label>
+                                  <select
+                                    value={draft.role}
+                                    onChange={(e) =>
+                                      setDraftField(u.uid, u, { role: e.target.value })
+                                    }
+                                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                                  >
+                                    <option value="relawan">Relawan Zakat</option>
+                                    <option value="keuangan">Operator Keuangan</option>
+                                    <option value="admin">Admin / Pimpinan</option>
+                                  </select>
+                                </div>
+                              </div>
+                              <div className="flex items-center justify-end gap-2">
+                                <button
+                                  type="button"
+                                  disabled={busyUid === u.uid || !draft.amilId.trim()}
+                                  onClick={() => handleApprove(u)}
+                                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  {busyUid === u.uid ? 'Menyimpan...' : 'Tetapkan ID & Aktifkan'}
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
           </div>

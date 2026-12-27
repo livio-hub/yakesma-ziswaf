@@ -5,6 +5,7 @@ import {
   Download,
   Plus,
   Save,
+  Search,
   Shield,
   Trash2,
 } from 'lucide-react';
@@ -81,6 +82,8 @@ export default function AdminPortal({
   const [targetFilter, setTargetFilter] = useState('Semua');
   const [editingUser, setEditingUser] = useState(null);
   const [savingUser, setSavingUser] = useState(false);
+  const [userSearch, setUserSearch] = useState('');
+  const [userStatusFilter, setUserStatusFilter] = useState('all'); // all | verified | pending_approval | unclaimed
 
   // Master data state
   const [draft, setDraft] = useState(() => ({ ...settings }));
@@ -824,11 +827,68 @@ export default function AdminPortal({
         </div>
 
         {/* Active / Registered Users */}
-        <div className="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100 overflow-hidden shadow-xs">
-          <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 font-bold text-xs text-slate-700">
-            Pengguna Sudah Login ({users.length})
-          </div>
-          {users.map((u) => {
+        {(() => {
+          const q = userSearch.trim().toLowerCase();
+          const unclaimedCnt = users.filter((u) => u.idStatus === 'unclaimed').length;
+          const pendingCnt = users.filter((u) => u.idStatus === 'pending_approval').length;
+          const verifiedCnt = users.filter((u) => (u.idStatus || 'verified') === 'verified').length;
+          const filteredUsers = users.filter((u) => {
+            const st = u.idStatus || 'verified';
+            if (userStatusFilter !== 'all' && st !== userStatusFilter) return false;
+            if (q) {
+              const hay = `${u.name || ''} ${u.email || ''} ${u.amilId || ''} ${normalizeDomisiliName(u.proda)} ${u.salimahPd || ''}`.toLowerCase();
+              if (!hay.includes(q)) return false;
+            }
+            return true;
+          });
+
+          return (
+            <div className="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100 overflow-hidden shadow-xs">
+              <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-xs text-slate-700">
+                    Pengguna Sudah Login ({filteredUsers.length}
+                    {filteredUsers.length !== users.length ? ` / ${users.length}` : ''})
+                  </span>
+                  <div className="relative w-full sm:w-64">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={userSearch}
+                      onChange={(e) => setUserSearch(e.target.value)}
+                      placeholder="Cari nama, email, ID, domisili..."
+                      className="w-full rounded-xl border border-slate-300 bg-white pl-8 pr-3 py-1.5 text-xs focus:outline-none focus:border-emerald-600"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                  {[
+                    ['all', `Semua (${users.length})`],
+                    ['verified', `Aktif (${verifiedCnt})`],
+                    ['pending_approval', `Menunggu (${pendingCnt})`],
+                    ['unclaimed', `Belum Aktivasi ID (${unclaimedCnt})`],
+                  ].map(([k, lbl]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setUserStatusFilter(k)}
+                      className={`px-2.5 py-1 rounded-full border transition ${
+                        userStatusFilter === k
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {filteredUsers.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-500">
+                  Tidak ada pengguna yang cocok dengan filter / pencarian.
+                </div>
+              ) : (
+                filteredUsers.map((u) => {
             const rMeta = ROLE_META[u.role] || ROLE_META.relawan;
             const isEdit = editingUser?.raw.uid === u.uid;
             const isPrimaryOwner =
@@ -1027,8 +1087,11 @@ export default function AdminPortal({
                 )}
               </div>
             );
-          })}
-        </div>
+                })
+              )}
+            </div>
+          );
+        })()}
       </div>
     );
   }
