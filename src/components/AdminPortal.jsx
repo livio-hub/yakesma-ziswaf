@@ -1202,7 +1202,7 @@ export default function AdminPortal({
           <div>
             <div className="font-bold text-sm text-slate-900">Rekening Penerimaan Lembaga</div>
             <div className="text-[11px] text-slate-500">
-              Nomor rekening & atas nama (termasuk RZ) dapat diubah langsung di bawah ini lalu klik Simpan Semua Master Data.
+              Nomor rekening, atas nama, dan klaster dapat diubah langsung di bawah ini lalu klik Simpan Semua Master Data.
             </div>
           </div>
           <button
@@ -1215,7 +1215,7 @@ export default function AdminPortal({
             }
             className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 underline"
           >
-            Sinkronkan ke 3 Rekening Resmi
+            Sinkronkan ke 2 Rekening Resmi
           </button>
         </div>
         <div className="space-y-2">

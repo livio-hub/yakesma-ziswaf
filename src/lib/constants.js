@@ -83,12 +83,6 @@ export const DEFAULT_BANK_ACCOUNTS = [
     accountHolder: 'Yakesma Babel',
     cluster: 'Salimah',
   },
-  {
-    bank: 'RZ',
-    accountNumber: '-',
-    accountHolder: 'RZ',
-    cluster: 'Umum',
-  },
 ];
 
 export const CLUSTERS = ['Umum', 'Salimah'];

@@ -61,6 +61,15 @@ function isLegacyDefaultBankAccounts(accounts) {
   return hasLegacyDemo && !hasOfficial;
 }
 
+function hasPlaceholderRzAccount(accounts) {
+  if (!Array.isArray(accounts)) return false;
+  return accounts.some(
+    (a) =>
+      String(a?.bank || '').trim().toUpperCase() === 'RZ' &&
+      (!a?.accountNumber || String(a.accountNumber).trim() === '-' || String(a.accountNumber).toLowerCase().includes('belum'))
+  );
+}
+
 function mergeSettingsWithMigrations(rawData) {
   let merged = { ...DEFAULT_APP_SETTINGS, ...rawData };
   if (isLegacyDefaultAkadCatalog(merged.akadCatalog)) {
@@ -73,6 +82,17 @@ function mergeSettingsWithMigrations(rawData) {
   }
   if (isLegacyDefaultBankAccounts(merged.bankAccounts)) {
     merged = { ...merged, bankAccounts: DEFAULT_BANK_ACCOUNTS };
+  } else if (hasPlaceholderRzAccount(merged.bankAccounts)) {
+    merged = {
+      ...merged,
+      bankAccounts: merged.bankAccounts.filter(
+        (a) =>
+          !(
+            String(a?.bank || '').trim().toUpperCase() === 'RZ' &&
+            (!a?.accountNumber || String(a.accountNumber).trim() === '-' || String(a.accountNumber).toLowerCase().includes('belum'))
+          )
+      ),
+    };
   }
   if (!merged.periodStartDate) {
     merged = { ...merged, periodStartDate: DEFAULT_APP_SETTINGS.periodStartDate };
@@ -155,7 +175,9 @@ export async function ensureAppSettings(userProfile) {
       const needsAkadMig =
         isLegacyDefaultAkadCatalog(data.akadCatalog) ||
         getMissingOfficialAkads(data.akadCatalog).length > 0;
-      const needsBankMig = isLegacyDefaultBankAccounts(data.bankAccounts);
+      const needsBankMig =
+        isLegacyDefaultBankAccounts(data.bankAccounts) ||
+        hasPlaceholderRzAccount(data.bankAccounts);
       const needsPeriodMig = !data.periodStartDate || !data.periodEndDate;
       if (needsAkadMig || needsBankMig || needsPeriodMig) {
         const migrated = mergeSettingsWithMigrations(data);
