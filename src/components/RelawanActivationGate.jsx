@@ -28,7 +28,6 @@ export default function RelawanActivationGate({
   const [hasExistingId, setHasExistingId] = useState(
     profile.requestedAmilId ? true : !profile.requestNote?.includes('Relawan baru')
   );
-  const [name, setName] = useState(profile.name || '');
   const [phone, setPhone] = useState(profile.phone || '');
   const [manualId, setManualId] = useState(profile.requestedAmilId || '');
   const [proda, setProda] = useState(
@@ -67,8 +66,11 @@ export default function RelawanActivationGate({
       const finalNote = hasExistingId
         ? note.trim()
         : (note.trim() || 'Relawan baru — belum memiliki ID di daftar Excel');
+      const resolvedName = hasExistingId
+        ? cleanedId
+        : (profile.name || profile.email?.split('@')[0] || 'Relawan Baru').slice(0, 120);
       await submitRelawanIdRequest(profile.uid, {
-        name,
+        name: resolvedName,
         phone,
         requestedAmilId: cleanedId,
         requestedProda: proda,
@@ -156,18 +158,14 @@ export default function RelawanActivationGate({
             <div className="space-y-4">
               <div className="rounded-2xl bg-amber-50/70 border border-amber-200 p-4 space-y-2 text-xs sm:text-sm">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-600">Nama Lengkap</span>
-                  <span className="font-bold text-slate-900">{profile.name}</span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-600">Email Google</span>
-                  <span className="font-medium text-slate-800 truncate">{profile.email}</span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
                   <span className="text-slate-600">ID Relawan Diajukan</span>
                   <span className="font-mono font-bold text-amber-900">
                     {profile.requestedAmilId || 'Relawan baru (belum punya ID)'}
                   </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-600">Email Google</span>
+                  <span className="font-medium text-slate-800 truncate">{profile.email}</span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-slate-600">Wilayah Tugas (Proda)</span>
@@ -260,40 +258,25 @@ export default function RelawanActivationGate({
                 </div>
               ) : (
                 <div className="rounded-2xl bg-sky-50 border border-sky-200 p-3.5 text-xs text-sky-900">
-                  Belum terdaftar di daftar ID sebelumnya? Tidak masalah — lengkapi nama dan wilayah Proda di bawah ini, lalu Admin akan membuatkan ID Relawan resmi untuk Anda saat menyetujui.
+                  Belum terdaftar di daftar ID sebelumnya? Tidak masalah — lengkapi wilayah Proda di bawah ini, lalu Admin akan membuatkan ID Relawan resmi untuk Anda saat menyetujui.
                 </div>
               )}
 
-              <div className="grid sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Nama Lengkap <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Nama lengkap Anda"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:outline-none focus:border-emerald-600"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Wilayah Tugas (Proda) <span className="text-rose-500">*</span>
-                  </label>
-                  <select
-                    value={proda}
-                    onChange={(e) => setProda(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm focus:outline-none focus:border-emerald-600"
-                  >
-                    {(settings?.prodaList || []).map((p) => (
-                      <option key={p.name} value={p.name}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Wilayah Tugas (Proda) <span className="text-rose-500">*</span>
+                </label>
+                <select
+                  value={proda}
+                  onChange={(e) => setProda(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm focus:outline-none focus:border-emerald-600"
+                >
+                  {(settings?.prodaList || []).map((p) => (
+                    <option key={p.name} value={p.name}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div>
