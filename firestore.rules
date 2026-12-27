@@ -60,7 +60,7 @@ rules_version = '2';
 // - staff_invites/{emailKey}: get: admin or verified email matching emailKey; list/create/update: admin only;
 //   delete: admin, or verified invitee atomically when claiming users/{uid} (single-use consumption).
 // - relawan_roster/{relawanId}: get/list/create/update: admin only; delete: admin only when status == 'available'.
-// - app_settings/main: get: authenticated; list: never; create/update: admin (updatedBy verified); delete: never.
+// - app_settings/main: get: public singleton (nisab, fitrah, official bank accounts, akad catalog — no PII); list: never; create/update: admin (updatedBy verified); delete: never.
 // - donors/{donorId}: get: operator/admin or verified active owner (null-safe on UID-prefixed ID);
 //   list: operator/admin or verified active ownerUid; create/update: verified owner or admin; delete: bootstrap admin only (test-data reset).
 // - donations/{donationId}: get/list: operator/admin, verified active amilUid, or verified donorEmail match;
@@ -505,7 +505,8 @@ service cloud.firestore {
     }
 
     match /app_settings/{settingId} {
-      allow get: if isAuthenticated() && settingId == 'main';
+      // Public singleton config (nisab, fitrah, official bank accounts, akad catalog — contains no PII)
+      allow get: if settingId == 'main';
       allow list: if false;
       allow create, update: if isAdmin()
         && userDocExists()
@@ -541,16 +542,14 @@ service cloud.firestore {
               'rejectionReason', 'bszNumber', 'matchedMutationId', 'history', 'updatedAt'
             ])
             && ((d.status == 'verified'
-                && d.get('bszNumber', '').size() > 0
-                && d.get('bszNumber', '').size() <= 40
+                && isStringBetween(d.get('bszNumber', ''), 1, 40)
                 && d.get('rejectionReason', '') == ''
                 && (d.get('matchedMutationId', '') == ''
-                  || (d.get('matchedMutationId', '').size() <= 128
+                  || (isStringBetween(d.get('matchedMutationId', ''), 1, 128)
                     && exists(/databases/$(database)/documents/bank_mutations/$(d.get('matchedMutationId', '')))
                     && get(/databases/$(database)/documents/bank_mutations/$(d.get('matchedMutationId', ''))).data.get('matchedDonationId', '') == '')))
               || (d.status == 'rejected'
-                && d.get('rejectionReason', '').size() > 0
-                && d.get('rejectionReason', '').size() <= 400
+                && isStringBetween(d.get('rejectionReason', ''), 1, 400)
                 && d.get('bszNumber', '') == ''
                 && d.get('matchedMutationId', '') == '')))
           || (resource.data.status == 'rejected'
@@ -679,6 +678,7 @@ service cloud.firestore {
       // revise re-validates the full document. Keeps evaluation under the 1,000-expression cap.
       allow update: if userDocExists()
         && request.resource.data.history.size() == resource.data.history.size() + 1
+        && request.resource.data.history.size() <= 40
         && request.resource.data.history[0:resource.data.history.size()] == resource.data.history
         && isValidHistoryEntry(request.resource.data.history[resource.data.history.size()])
         && request.resource.data.updatedAt.matches('^.{1,40}$')

@@ -96,15 +96,18 @@ export default function App() {
     window.__yakesmaToastTimer = setTimeout(() => setToastMsg(''), 3400);
   };
 
-  // Auth listener & initial profile bootstrap (NO Firestore reads before user signs in)
+  // Live public Master Data (nisab, fitrah, official bank accounts, akad catalog) — also powers unauthenticated landing calculator
+  useEffect(() => {
+    const unsubSettings = subscribeSettings((s) => setSettings(s));
+    return () => unsubSettings?.();
+  }, []);
+
+  // Auth listener & initial profile bootstrap
   useEffect(() => {
     let unsubProfile = null;
-    let unsubSettings = null;
     const unsubAuth = onAuthStateChanged(auth, async (user) => {
       unsubProfile?.();
-      unsubSettings?.();
       unsubProfile = null;
-      unsubSettings = null;
 
       setFbUser(user);
       setAppError('');
@@ -134,7 +137,6 @@ export default function App() {
         setActiveTab(WORKSPACE_TABS[defaultWs][0].key);
 
         unsubProfile = subscribeUserProfile(user.uid, (p) => setProfile(p));
-        unsubSettings = subscribeSettings((s) => setSettings(s));
 
         if (ensured.role === 'admin') {
           ensureRelawanRosterSeeded(ensured)
@@ -155,7 +157,6 @@ export default function App() {
     return () => {
       unsubAuth();
       unsubProfile?.();
-      unsubSettings?.();
     };
   }, []);
 
