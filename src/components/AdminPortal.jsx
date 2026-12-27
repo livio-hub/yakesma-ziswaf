@@ -30,6 +30,40 @@ import {
 import BackupPanel from './BackupPanel';
 import AdminRosterSection from './AdminRosterSection';
 import ReceiptSeriesChart from './ReceiptSeriesChart';
+import {
+  DonutChartCard,
+  HorizontalBarChartCard,
+  VerticalColumnChartCard,
+} from './DashboardCharts';
+
+const PRODA_SHORT = {
+  Prowil: 'Prowil',
+  Pangkalpinang: 'PKP',
+  Bangka: 'Bangka',
+  'Bangka Barat': 'Babar',
+  'Bangka Tengah': 'Bateng',
+  'Bangka Selatan': 'Basel',
+  Belitung: 'Belitung',
+  'Belitung Timur': 'Beltim',
+};
+
+const SALIMAH_SHORT = {
+  'PW Bangka Belitung': 'PW',
+  'PD Bangka Barat': 'Babar',
+  'PD Bangka Selatan': 'Basel',
+  'PD Bangka Tengah': 'Bateng',
+  'PD Bangka': 'Bangka',
+  'PD Pangkalpinang': 'PKP',
+  'PD Belitung': 'Belitung',
+  'PD Belitung Timur': 'Beltim',
+};
+
+const SEGMENT_HEX = {
+  Zakat: '#059669',
+  'Infak/Sedekah': '#0284c7',
+  Wakaf: '#d97706',
+  'DSKL/Fidyah': '#7c3aed',
+};
 
 export default function AdminPortal({
   activeTab,
@@ -613,105 +647,63 @@ export default function AdminPortal({
           </div>
         </div>
 
+        {/* 7 Kab/Kota Babel + Prowil — Grafik Batang Vertikal */}
+        <VerticalColumnChartCard
+          title={`Perolehan 7 Kab/Kota Babel + Prowil${activeBucket ? ` (${activeBucket.label})` : ''}`}
+          subtitle="Perbandingan capaian SAH antar wilayah Proda & Prowil"
+          accent="indigo"
+          items={prodaStats.list.map((p) => ({
+            key: p.name,
+            label: p.name,
+            shortLabel: PRODA_SHORT[p.name] || p.name.slice(0, 8),
+            value: p.total,
+          }))}
+        />
+
+        {/* Segmen Akad (Donat) & Program (Batang Horizontal) */}
         <div className="grid md:grid-cols-2 gap-4">
-          {/* 7 Kab/Kota + Prowil */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 shadow-xs">
-            <div className="font-bold text-sm text-slate-900">
-              Perolehan 7 Kab/Kota Babel + Prowil
-              {activeBucket ? ` (${activeBucket.label})` : ''}
-            </div>
-            <div className="space-y-2.5">
-              {prodaStats.list.map((p) => (
-                <div key={p.name}>
-                  <div className="flex justify-between text-xs mb-1">
-                    <span className="font-medium text-slate-700">{p.name}</span>
-                    <span className="font-bold tabular-nums text-slate-900">{rp(p.total)}</span>
-                  </div>
-                  <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-indigo-600 transition-all"
-                      style={{ width: `${Math.round((p.total / prodaStats.max) * 100)}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+          <DonutChartCard
+            title={`Rekap Per Segmen Akad${activeBucket ? ` (${activeBucket.label})` : ''}`}
+            items={segmentStats.list.map((s) => ({
+              key: s.seg,
+              label: s.seg,
+              value: s.total,
+              color: SEGMENT_HEX[s.seg] || '#059669',
+              barClass: SEGMENTS[s.seg]?.barClass || 'bg-emerald-600',
+            }))}
+          />
 
-          {/* Per Segmen Akad & Program */}
-          <div className="space-y-4">
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 shadow-xs">
-              <div className="font-bold text-sm text-slate-900">
-                Rekap Per Segmen Akad{activeBucket ? ` (${activeBucket.label})` : ''}
-              </div>
-              <div className="space-y-2.5">
-                {segmentStats.list.map((s) => (
-                  <div key={s.seg}>
-                    <div className="flex justify-between text-xs mb-1">
-                      <span className="font-medium text-slate-700">{s.seg}</span>
-                      <span className="font-bold tabular-nums text-slate-900">{rp(s.total)}</span>
-                    </div>
-                    <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
-                      <div
-                        className={`h-full rounded-full ${SEGMENTS[s.seg].barClass} transition-all`}
-                        style={{ width: `${Math.round((s.total / segmentStats.max) * 100)}%` }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-2.5 shadow-xs">
-              <div className="font-bold text-sm text-slate-900">
-                Rekap Per Program{activeBucket ? ` (${activeBucket.label})` : ''}
-              </div>
-              {programStats.list.map((pr) => (
-                <div key={pr.program} className="flex justify-between text-xs py-1 border-b border-slate-100 last:border-0">
-                  <span className="text-slate-600">{pr.program}</span>
-                  <span className="font-semibold tabular-nums text-slate-900">{rp(pr.total)}</span>
-                </div>
-              ))}
-            </div>
-          </div>
+          <HorizontalBarChartCard
+            title={`Rekap Per Program${activeBucket ? ` (${activeBucket.label})` : ''}`}
+            items={programStats.list.map((pr) => ({
+              key: pr.program,
+              label: pr.program,
+              value: pr.total,
+            }))}
+          />
         </div>
 
-        {/* Rekap Per Salimah Bangka Belitung/PD */}
-        <div className="bg-white border border-fuchsia-200 rounded-2xl p-4 space-y-3 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="font-bold text-sm text-slate-900">
-                Rekap Klaster Salimah Bangka Belitung/PD
-              </div>
-              <div className="text-[11px] text-slate-500">
-                Perolehan SAH relawan klaster Salimah per PW & 7 PD · Total Salimah: <b>{rp(salimahPdStats.totalAll)}</b>
-              </div>
-            </div>
+        {/* Klaster Salimah Bangka Belitung/PD — Grafik Batang Vertikal */}
+        <VerticalColumnChartCard
+          title="Rekap Klaster Salimah Bangka Belitung/PD"
+          subtitle={`Perolehan SAH relawan klaster Salimah per PW & 7 PD · Total Salimah: ${rp(salimahPdStats.totalAll)}`}
+          accent="fuchsia"
+          headerAction={
             <button
               type="button"
               onClick={exportBySalimahPd}
               className="inline-flex items-center gap-1 text-xs font-semibold text-fuchsia-700 hover:underline"
             >
-              <Download className="w-3.5 h-3.5" /> Unduh CSV Salimah PD
+              <Download className="w-3.5 h-3.5" /> Unduh CSV
             </button>
-          </div>
-          <div className="grid sm:grid-cols-2 gap-x-6 gap-y-2.5">
-            {salimahPdStats.list.map((x) => (
-              <div key={x.pd}>
-                <div className="flex justify-between text-xs mb-1">
-                  <span className="font-medium text-slate-700">{x.pd}</span>
-                  <span className="font-bold tabular-nums text-slate-900">{rp(x.total)}</span>
-                </div>
-                <div className="h-2 rounded-full bg-fuchsia-50 overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-fuchsia-600 transition-all"
-                    style={{ width: `${Math.round((x.total / salimahPdStats.max) * 100)}%` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+          }
+          items={salimahPdStats.list.map((x) => ({
+            key: x.pd,
+            label: x.pd,
+            shortLabel: SALIMAH_SHORT[x.pd] || x.pd.replace(/^(PW|PD)\s+/i, '').slice(0, 8),
+            value: x.total,
+          }))}
+        />
       </div>
     );
   }
