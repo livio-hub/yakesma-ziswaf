@@ -17,7 +17,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { DEFAULT_APP_SETTINGS, ROLE_META } from './lib/constants';
+import { DEFAULT_APP_SETTINGS, ROLE_META, normalizeDomisiliName } from './lib/constants';
 import { auth, logoutUser, signInWithGoogle } from './lib/firebase';
 import {
   ensureAppSettings,
@@ -462,7 +462,7 @@ export default function App() {
         <div className="px-1">
           <div className="font-bold text-xs text-slate-900 truncate">{profile.name}</div>
           <div className="text-[11px] text-slate-500 truncate">
-            {profile.amilId} · Proda {profile.proda}
+            {profile.amilId} · {normalizeDomisiliName(profile.proda)}
           </div>
           <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${roleMeta.badgeClass}`}>
             {roleMeta.label}
@@ -537,7 +537,7 @@ export default function App() {
               <div className="text-right">
                 <div className="text-xs font-bold text-slate-900 leading-tight">{profile.name}</div>
                 <div className="text-[11px] text-slate-500">
-                  {profile.amilId} · Proda {profile.proda}
+                  {profile.amilId} · {normalizeDomisiliName(profile.proda)}
                 </div>
               </div>
               <button
@@ -572,7 +572,7 @@ export default function App() {
               <div className="min-w-0">
                 <div className="font-bold text-sm leading-tight truncate">Panziswil Babel</div>
                 <div className="text-[11px] text-slate-500 truncate">
-                  {profile.name} · {profile.amilId} · {profile.proda}
+                  {profile.name} · {profile.amilId} · {normalizeDomisiliName(profile.proda)}
                 </div>
               </div>
             </div>

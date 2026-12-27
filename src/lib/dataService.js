@@ -19,10 +19,12 @@ import {
   DEFAULT_AKAD_CATALOG,
   DEFAULT_APP_SETTINGS,
   DEFAULT_BANK_ACCOUNTS,
+  DEFAULT_PRODA_LIST,
   SALIMAH_PD_LIST,
   generateAmilId,
   generateBszNo,
   generateRegNo,
+  normalizeDomisiliName,
 } from './constants';
 import { SEED_RELAWAN_IDS } from './relawanSeed';
 import { RELAWAN_ID_REGEX, normalizeRelawanId } from './relawanImport';
@@ -100,6 +102,13 @@ function mergeSettingsWithMigrations(rawData) {
   if (!merged.periodEndDate) {
     merged = { ...merged, periodEndDate: DEFAULT_APP_SETTINGS.periodEndDate };
   }
+  const hasLegacyProda =
+    !Array.isArray(merged.prodaList) ||
+    merged.prodaList.length === 0 ||
+    merged.prodaList.some((p) => p?.name === 'Prowil' || p?.name === 'Pangkalpinang');
+  if (hasLegacyProda) {
+    merged = { ...merged, prodaList: DEFAULT_PRODA_LIST };
+  }
   return merged;
 }
 
@@ -127,7 +136,7 @@ export async function ensureUserProfile(firebaseUser, prodaList) {
     }
 
     const defaultProda = isBootstrapAdmin
-      ? 'Prowil'
+      ? 'Kota Pangkal Pinang'
       : inviteData?.proda || 'Pangkalpinang';
     const isPreVerified = isBootstrapAdmin || Boolean(inviteData);
     const profile = {
@@ -742,7 +751,7 @@ export async function upsertStaffInvite(input, existingUsers, actor, prodaList) 
     throw new Error('Masukkan alamat email Google yang valid.');
   }
   const now = new Date().toISOString();
-  const proda = input.proda || 'Prowil';
+  const proda = normalizeDomisiliName(input.proda || 'Kota Pangkal Pinang');
   const amilId = (input.amilId || '').trim().slice(0, 40) || generateAmilId(proda, prodaList);
   const name = (input.name || emailLower.split('@')[0]).trim().slice(0, 120);
   const role = input.role || 'keuangan';
@@ -789,7 +798,7 @@ export async function upsertStaffInvite(input, existingUsers, actor, prodaList) 
       entityType: 'staff_invites',
       entityId: emailLower,
       actor,
-      summary: `Pra-registrasi ${emailLower} (${name}) sebagai ${role} · Proda ${proda} · Klaster ${cluster}${salimahPd ? ` (${salimahPd})` : ''}`,
+      summary: `Pra-registrasi ${emailLower} (${name}) sebagai ${role} · Domisili ${proda} · Klaster ${cluster}${salimahPd ? ` (${salimahPd})` : ''}`,
     });
     return { mode: 'invited', email: emailLower, role };
   } catch (err) {
@@ -887,8 +896,8 @@ export async function submitRelawanIdRequest(
 ) {
   const cleanName = String(name || '').trim().slice(0, 120);
   if (!cleanName) throw new Error('Nama lengkap wajib diisi.');
-  const cleanProda = String(requestedProda || '').trim().slice(0, 60);
-  if (!cleanProda) throw new Error('Wilayah tugas (Proda) wajib dipilih.');
+  const cleanProda = normalizeDomisiliName(requestedProda || '').slice(0, 60);
+  if (!cleanProda) throw new Error('Asal domisili wajib dipilih.');
 
   const normalizedId = normalizeRelawanId(requestedAmilId);
   if (normalizedId && !RELAWAN_ID_REGEX.test(normalizedId)) {
@@ -1208,7 +1217,7 @@ export async function approveRelawanIdRequest(
   if (!RELAWAN_ID_REGEX.test(finalId)) {
     throw new Error('ID Relawan wajib 2-40 karakter huruf/angka (contoh: AAS01 atau MIL01).');
   }
-  const finalProda = String(proda || targetUser.requestedProda || targetUser.proda || 'Pangkalpinang').trim().slice(0, 60);
+  const finalProda = normalizeDomisiliName(proda || targetUser.requestedProda || targetUser.proda || 'Kota Pangkal Pinang').slice(0, 60);
   const finalName = String(name || targetUser.name || '').trim().slice(0, 120);
   const finalRole = role || targetUser.role || 'relawan';
   const existingRosterDoc = (existingRoster || []).find((r) => r.relawanId === finalId);
@@ -1277,7 +1286,7 @@ export async function approveRelawanIdRequest(
       entityType: 'user',
       entityId: targetUser.uid,
       actor,
-      summary: `Setujui aktivasi ${targetUser.email} -> ID ${finalId} (${finalRole}, Proda ${finalProda}, Klaster ${finalCluster}${finalSalimahPd ? ` - ${finalSalimahPd}` : ''})${existingRosterDoc ? '' : ' [ID baru dibuat]'}`,
+      summary: `Setujui aktivasi ${targetUser.email} -> ID ${finalId} (${finalRole}, Domisili ${finalProda}, Klaster ${finalCluster}${finalSalimahPd ? ` - ${finalSalimahPd}` : ''})${existingRosterDoc ? '' : ' [ID baru dibuat]'}`,
     });
     return { finalId, createdNewRoster: !existingRosterDoc, cluster: finalCluster, salimahPd: finalSalimahPd };
   } catch (err) {

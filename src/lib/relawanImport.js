@@ -57,7 +57,7 @@ export function parseRowsToRelawanEntries(rows) {
       headerIdx = i;
       idCol = foundId;
       nameCol = norm.findIndex((h) => h.includes('nama') || h === 'name');
-      prodaCol = norm.findIndex((h) => h.includes('proda') || h.includes('wilayah') || h.includes('kab'));
+      prodaCol = norm.findIndex((h) => h.includes('domisili') || h.includes('proda') || h.includes('wilayah') || h.includes('kab') || h.includes('kota'));
       emailCol = norm.findIndex((h) => h.includes('email') || h.includes('gmail'));
       roleCol = norm.findIndex((h) => h === 'role' || h.includes('peran'));
       salimahPdCol = norm.findIndex((h) => h.includes('pd') || h.includes('salimah bangka'));

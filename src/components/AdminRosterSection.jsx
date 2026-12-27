@@ -15,7 +15,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import { ROLE_META, SALIMAH_PD_LIST, fmtDateTime } from '../lib/constants';
+import { ROLE_META, SALIMAH_PD_LIST, fmtDateTime, normalizeDomisiliName } from '../lib/constants';
 import { SEED_RELAWAN_IDS } from '../lib/relawanSeed';
 import { normalizeRelawanId, parseRelawanFile } from '../lib/relawanImport';
 import {
@@ -52,7 +52,7 @@ export default function AdminRosterSection({
     email: '',
     name: '',
     role: 'relawan',
-    proda: settings?.prodaList?.[0]?.name || 'Pangkalpinang',
+    proda: normalizeDomisiliName(settings?.prodaList?.[0]?.name || 'Kota Pangkal Pinang'),
     cluster: 'Umum',
     salimahPd: SALIMAH_PD_LIST[0],
   });
@@ -132,7 +132,7 @@ export default function AdminRosterSection({
       matchedRoster?.salimahPd || u.requestedSalimahPd || u.salimahPd || SALIMAH_PD_LIST[0];
     return {
       amilId: u.requestedAmilId || '',
-      proda: u.requestedProda || u.proda || settings?.prodaList?.[0]?.name || 'Pangkalpinang',
+      proda: normalizeDomisiliName(u.requestedProda || u.proda || settings?.prodaList?.[0]?.name || 'Kota Pangkal Pinang'),
       role: u.role || 'relawan',
       cluster: defaultCluster,
       salimahPd: defaultCluster === 'Salimah' ? defaultPd : '',
@@ -400,7 +400,7 @@ export default function AdminRosterSection({
                         )}
                       </div>
                       <div className="text-xs text-slate-500 mt-0.5">
-                        {u.email} {u.phone ? `· WA ${u.phone}` : ''} · Proda diajukan: <b>{u.requestedProda || '-'}</b>
+                        {u.email} {u.phone ? `· WA ${u.phone}` : ''} · Domisili: <b>{normalizeDomisiliName(u.requestedProda) || '-'}</b>
                       </div>
                       {u.requestNote && (
                         <div className="text-xs text-slate-600 mt-1 italic">"{u.requestNote}"</div>
@@ -466,7 +466,7 @@ export default function AdminRosterSection({
                     </div>
                     <div>
                       <label className="block text-[10px] font-semibold text-slate-500 mb-1">
-                        Proda
+                        Asal Domisili
                       </label>
                       <select
                         value={draft.proda}
@@ -784,7 +784,7 @@ export default function AdminRosterSection({
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                Wilayah Tugas (Proda)
+                Asal Domisili
               </label>
               <select
                 value={addForm.proda}
@@ -931,13 +931,13 @@ export default function AdminRosterSection({
                               {r.linkedName || r.label || r.linkedEmail}
                             </div>
                             <div className="text-[11px] text-slate-500 truncate">
-                              {r.linkedEmail} {r.proda ? `· Proda ${r.proda}` : ''}
+                              {r.linkedEmail} {r.proda ? `· ${normalizeDomisiliName(r.proda)}` : ''}
                             </div>
                           </>
                         ) : (
                           <div className="text-xs text-slate-500 truncate">
                             {r.label ? `${r.label} · ` : ''}Belum ditautkan ke Gmail
-                            {r.proda ? ` · Proda ${r.proda}` : ''}
+                            {r.proda ? ` · ${normalizeDomisiliName(r.proda)}` : ''}
                           </div>
                         )}
                       </div>

@@ -10,7 +10,15 @@ import {
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
-import { SALIMAH_PD_LIST, STATUS_META, fmtDate, fmtDateTime, rp } from '../lib/constants';
+import {
+  SALIMAH_PD_LIST,
+  SALIMAH_PD_TO_DOMISILI,
+  STATUS_META,
+  fmtDate,
+  fmtDateTime,
+  normalizeDomisiliName,
+  rp,
+} from '../lib/constants';
 import { normalizeRelawanId } from '../lib/relawanImport';
 import { submitRelawanIdRequest } from '../lib/dataService';
 
@@ -31,7 +39,7 @@ export default function RelawanActivationGate({
   const [phone, setPhone] = useState(profile.phone || '');
   const [manualId, setManualId] = useState(profile.requestedAmilId || '');
   const [proda, setProda] = useState(
-    profile.requestedProda || settings?.prodaList?.[0]?.name || 'Pangkalpinang'
+    normalizeDomisiliName(profile.requestedProda || settings?.prodaList?.[0]?.name || 'Kota Pangkal Pinang')
   );
   const [cluster, setCluster] = useState(profile.requestedCluster || profile.cluster || 'Umum');
   const [salimahPd, setSalimahPd] = useState(
@@ -69,11 +77,15 @@ export default function RelawanActivationGate({
       const resolvedName = hasExistingId
         ? cleanedId
         : (profile.name || profile.email?.split('@')[0] || 'Relawan Baru').slice(0, 120);
+      const resolvedDomisili =
+        cluster === 'Salimah'
+          ? (SALIMAH_PD_TO_DOMISILI[salimahPd] || 'Kota Pangkal Pinang')
+          : normalizeDomisiliName(proda);
       await submitRelawanIdRequest(profile.uid, {
         name: resolvedName,
         phone,
         requestedAmilId: cleanedId,
-        requestedProda: proda,
+        requestedProda: resolvedDomisili,
         requestedCluster: cluster,
         requestedSalimahPd: cluster === 'Salimah' ? salimahPd : '',
         requestNote: finalNote,
@@ -167,10 +179,14 @@ export default function RelawanActivationGate({
                   <span className="text-slate-600">Email Google</span>
                   <span className="font-medium text-slate-800 truncate">{profile.email}</span>
                 </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-600">Wilayah Tugas (Proda)</span>
-                  <span className="font-semibold text-slate-900">{profile.requestedProda || '-'}</span>
-                </div>
+                {profile.requestedCluster !== 'Salimah' && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-600">Asal Domisili</span>
+                    <span className="font-semibold text-slate-900">
+                      {normalizeDomisiliName(profile.requestedProda) || '-'}
+                    </span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-slate-600">Klaster Relawan</span>
                   <span className="font-semibold text-slate-900">
@@ -258,26 +274,9 @@ export default function RelawanActivationGate({
                 </div>
               ) : (
                 <div className="rounded-2xl bg-sky-50 border border-sky-200 p-3.5 text-xs text-sky-900">
-                  Belum terdaftar di daftar ID sebelumnya? Tidak masalah — lengkapi wilayah Proda di bawah ini, lalu Admin akan membuatkan ID Relawan resmi untuk Anda saat menyetujui.
+                  Belum terdaftar di daftar ID sebelumnya? Tidak masalah — pilih klaster dan asal domisili di bawah ini, lalu Admin akan membuatkan ID Relawan resmi untuk Anda saat menyetujui.
                 </div>
               )}
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Wilayah Tugas (Proda) <span className="text-rose-500">*</span>
-                </label>
-                <select
-                  value={proda}
-                  onChange={(e) => setProda(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm focus:outline-none focus:border-emerald-600"
-                >
-                  {(settings?.prodaList || []).map((p) => (
-                    <option key={p.name} value={p.name}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -307,7 +306,7 @@ export default function RelawanActivationGate({
                 </div>
               </div>
 
-              {cluster === 'Salimah' && (
+              {cluster === 'Salimah' ? (
                 <div>
                   <label className="block text-xs font-semibold text-fuchsia-800 mb-1">
                     Salimah Bangka Belitung/PD <span className="text-rose-500">*</span>
@@ -319,7 +318,24 @@ export default function RelawanActivationGate({
                   >
                     {SALIMAH_PD_LIST.map((pd) => (
                       <option key={pd} value={pd}>
-                        {pd}
+                        {pd === 'PD Pangkalpinang' ? 'PD Pangkal Pinang' : pd}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Asal Domisili <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={proda}
+                    onChange={(e) => setProda(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm focus:outline-none focus:border-emerald-600"
+                  >
+                    {(settings?.prodaList || []).map((p) => (
+                      <option key={p.name} value={p.name}>
+                        {p.name}
                       </option>
                     ))}
                   </select>
@@ -349,7 +365,7 @@ export default function RelawanActivationGate({
                     onChange={(e) => setNote(e.target.value)}
                     placeholder={
                       hasExistingId
-                        ? 'Misal: Relawan tim Pangkalpinang'
+                        ? 'Misal: Relawan tim Pangkal Pinang'
                         : 'Misal: Relawan baru utusan Koordinator Kab. Bangka'
                     }
                     className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:outline-none focus:border-emerald-600"

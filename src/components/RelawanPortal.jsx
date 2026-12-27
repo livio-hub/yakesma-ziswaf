@@ -12,6 +12,7 @@ import {
   STATUS_META,
   evaluateTarget,
   fmtDate,
+  normalizeDomisiliName,
   rp,
 } from '../lib/constants';
 import { updateOwnPhoneAndName } from '../lib/dataService';
@@ -86,7 +87,7 @@ export default function RelawanPortal({
           <div className="flex items-center justify-between gap-2 text-xs text-emerald-100">
             <span>Assalamu'alaikum, {profile.name}</span>
             <span className="inline-flex items-center gap-1 bg-white/15 px-2.5 py-0.5 rounded-full">
-              <Lock className="w-3 h-3" /> Proda {profile.proda}
+              <Lock className="w-3 h-3" /> {normalizeDomisiliName(profile.proda)}
             </span>
           </div>
           <div className="flex items-end justify-between gap-3 mt-4">
@@ -360,15 +361,15 @@ export default function RelawanPortal({
   return (
     <div className="max-w-xl mx-auto space-y-4">
       <form onSubmit={handleSaveProfile} className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 shadow-xs">
-        <div className="font-bold text-sm text-slate-900">Profil Akun & Wilayah Tugas</div>
+        <div className="font-bold text-sm text-slate-900">Profil Akun & Asal Domisili</div>
         <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs space-y-1">
           <div className="flex justify-between">
-            <span className="text-slate-500">ID Amil</span>
+            <span className="text-slate-500">ID Relawan</span>
             <span className="font-mono font-bold text-slate-800">{profile.amilId}</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-slate-500">Wilayah Tugas (terkunci)</span>
-            <span className="font-semibold text-emerald-700">Proda {profile.proda}</span>
+            <span className="text-slate-500">Asal Domisili (terkunci)</span>
+            <span className="font-semibold text-emerald-700">{normalizeDomisiliName(profile.proda)}</span>
           </div>
           {profile.cluster === 'Salimah' && (
             <div className="flex justify-between">

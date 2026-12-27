@@ -1,15 +1,57 @@
 export const BOOTSTRAP_ADMIN_EMAIL = 'liviomayesta10@gmail.com';
 
 export const DEFAULT_PRODA_LIST = [
-  { name: 'Prowil', code: 'PRW' },
-  { name: 'Pangkalpinang', code: 'PKP' },
-  { name: 'Bangka', code: 'BKA' },
-  { name: 'Bangka Barat', code: 'BBR' },
-  { name: 'Bangka Tengah', code: 'BTG' },
-  { name: 'Bangka Selatan', code: 'BSL' },
-  { name: 'Belitung', code: 'BLT' },
-  { name: 'Belitung Timur', code: 'BLM' },
+  { name: 'Kota Pangkal Pinang', code: 'PKP' },
+  { name: 'Kab. Bangka', code: 'BKA' },
+  { name: 'Kab. Bangka Barat', code: 'BBR' },
+  { name: 'Kab. Bangka Tengah', code: 'BTG' },
+  { name: 'Kab. Bangka Selatan', code: 'BSL' },
+  { name: 'Kab. Belitung', code: 'BLT' },
+  { name: 'Kab. Belitung Timur', code: 'BLM' },
 ];
+
+const LEGACY_DOMISILI_MAP = {
+  prowil: 'Kota Pangkal Pinang',
+  pangkalpinang: 'Kota Pangkal Pinang',
+  'pangkal pinang': 'Kota Pangkal Pinang',
+  'kota pangkalpinang': 'Kota Pangkal Pinang',
+  'kota pangkal pinang': 'Kota Pangkal Pinang',
+  bangka: 'Kab. Bangka',
+  'kab bangka': 'Kab. Bangka',
+  'kab. bangka': 'Kab. Bangka',
+  'bangka barat': 'Kab. Bangka Barat',
+  'kab bangka barat': 'Kab. Bangka Barat',
+  'kab. bangka barat': 'Kab. Bangka Barat',
+  'bangka tengah': 'Kab. Bangka Tengah',
+  'kab bangka tengah': 'Kab. Bangka Tengah',
+  'kab. bangka tengah': 'Kab. Bangka Tengah',
+  'bangka selatan': 'Kab. Bangka Selatan',
+  'kab bangka selatan': 'Kab. Bangka Selatan',
+  'kab. bangka selatan': 'Kab. Bangka Selatan',
+  belitung: 'Kab. Belitung',
+  'kab belitung': 'Kab. Belitung',
+  'kab. belitung': 'Kab. Belitung',
+  'belitung timur': 'Kab. Belitung Timur',
+  'kab belitung timur': 'Kab. Belitung Timur',
+  'kab. belitung timur': 'Kab. Belitung Timur',
+};
+
+export function normalizeDomisiliName(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return 'Kota Pangkal Pinang';
+  return LEGACY_DOMISILI_MAP[s.toLowerCase()] || s;
+}
+
+export const SALIMAH_PD_TO_DOMISILI = {
+  'PW Bangka Belitung': 'Kota Pangkal Pinang',
+  'PD Pangkalpinang': 'Kota Pangkal Pinang',
+  'PD Bangka': 'Kab. Bangka',
+  'PD Bangka Barat': 'Kab. Bangka Barat',
+  'PD Bangka Tengah': 'Kab. Bangka Tengah',
+  'PD Bangka Selatan': 'Kab. Bangka Selatan',
+  'PD Belitung': 'Kab. Belitung',
+  'PD Belitung Timur': 'Kab. Belitung Timur',
+};
 
 export const SEGMENTS = {
   Zakat: {

@@ -345,7 +345,7 @@ export default function BackupPanel({
         'Jam',
         'Status',
         'Revisi Ke',
-        'Proda',
+        'Asal Domisili',
         'ID Amil',
         'Relawan',
         'Donatur',
@@ -392,7 +392,7 @@ export default function BackupPanel({
     const slug = timestampSlug();
     downloadCsvReport(
       `backup_donatur_panziswil_babel_${slug}.csv`,
-      ['Nama Donatur', 'Kategori', 'No WA', 'Email', 'Alamat', 'Proda'],
+      ['Nama Donatur', 'Kategori', 'No WA', 'Email', 'Alamat', 'Asal Domisili'],
       donors.map((d) => [
         d.name,
         d.category,

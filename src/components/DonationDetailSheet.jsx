@@ -177,7 +177,7 @@ export default function DonationDetailSheet({
               donation.senderAccountName ? ['Rek. Pengirim a.n.', donation.senderAccountName] : null,
               ['No. WhatsApp', donation.donorWa || '-'],
               donation.donorEmail ? ['Email', donation.donorEmail] : null,
-              ['Relawan Zakat', `${donation.amilName} (${donation.amilId}) · Proda ${donation.proda}`],
+              ['Relawan Zakat', `${donation.amilName} (${donation.amilId}) · ${donation.proda}`],
               ['Pembayaran', `${isCash ? 'Cash (Tunai)' : 'Transfer'} · ${donation.destinationAccount}`],
               ['Tanggal / Jam', `${fmtDate(donation.donationDate)}${donation.transferTime ? ' · ' + donation.transferTime : ''}`],
               donation.bszNumber ? ['Nomor BSZ', donation.bszNumber] : null,

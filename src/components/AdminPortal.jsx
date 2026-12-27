@@ -19,6 +19,7 @@ import {
   fmtDateTime,
   formatBankAccountValue,
   matchBankAccountForDonation,
+  normalizeDomisiliName,
   rp,
 } from '../lib/constants';
 import { downloadCsvReport } from '../lib/csvParser';
@@ -36,14 +37,13 @@ import {
 } from './DashboardCharts';
 
 const PRODA_SHORT = {
-  Prowil: 'Prowil',
-  Pangkalpinang: 'PKP',
-  Bangka: 'Bangka',
-  'Bangka Barat': 'Babar',
-  'Bangka Tengah': 'Bateng',
-  'Bangka Selatan': 'Basel',
-  Belitung: 'Belitung',
-  'Belitung Timur': 'Beltim',
+  'Kota Pangkal Pinang': 'P. Pinang',
+  'Kab. Bangka': 'Bangka',
+  'Kab. Bangka Barat': 'Babar',
+  'Kab. Bangka Tengah': 'Bateng',
+  'Kab. Bangka Selatan': 'Basel',
+  'Kab. Belitung': 'Belitung',
+  'Kab. Belitung Timur': 'Beltim',
 };
 
 const SALIMAH_SHORT = {
@@ -223,14 +223,14 @@ export default function AdminPortal({
     return map;
   }, [users]);
 
-  // Per Proda (7 Kab/Kota + Prowil) — relawan klaster Umum saja (terpisah dari Salimah)
+  // Per Asal Domisili (7 Kab/Kota Babel) — relawan klaster Umum saja (terpisah dari Salimah)
   const prodaStats = useMemo(() => {
     const umumDonations = scopedVerifiedDonations.filter(
       (d) => userClusterByUid.get(d.amilUid) !== 'Salimah'
     );
     const list = (settings.prodaList || []).map((p) => {
       const sum = umumDonations
-        .filter((d) => d.proda === p.name)
+        .filter((d) => normalizeDomisiliName(d.proda) === p.name)
         .reduce((acc, d) => acc + (Number(d.totalAmount) || 0), 0);
       return { name: p.name, code: p.code, total: sum };
     });
@@ -346,7 +346,7 @@ export default function AdminPortal({
         'No Registrasi',
         'No BSZ',
         'Tanggal',
-        'Proda',
+        'Asal Domisili',
         'ID Relawan',
         'Relawan',
         'Klaster',
@@ -374,25 +374,25 @@ export default function AdminPortal({
 
   const exportByProda = () => {
     const rows = prodaStats.list.map((p) => [p.name, p.code, p.total]);
-    rows.push(['TOTAL PRODA (UMUM)', '-', prodaStats.totalAll]);
+    rows.push(['TOTAL DOMISILI (UMUM)', '-', prodaStats.totalAll]);
     downloadCsvReport(
-      'laporan_panziswil_babel_per_kab_kota_umum.csv',
-      ['Wilayah / Proda (Klaster Umum)', 'Kode', 'Total Terverifikasi SAH (Rp)'],
+      'laporan_panziswil_babel_per_domisili_umum.csv',
+      ['Asal Domisili (Klaster Umum)', 'Kode', 'Total Terverifikasi SAH (Rp)'],
       rows
     );
-    showToast('Laporan per 7 Kab/Kota + Prowil (Klaster Umum) diunduh.');
+    showToast('Laporan per Asal Domisili 7 Kab/Kota (Klaster Umum) diunduh.');
   };
 
   const exportByAmil = () => {
     downloadCsvReport(
       'laporan_panziswil_babel_target_relawan.csv',
-      ['ID Relawan', 'Nama Relawan', 'Klaster', 'Salimah PD', 'Proda', 'Jumlah Transaksi SAH', 'Perolehan (Rp)', 'Target (Rp)', 'Status Target', 'Keterangan'],
+      ['ID Relawan', 'Nama Relawan', 'Klaster', 'Salimah PD', 'Asal Domisili', 'Jumlah Transaksi SAH', 'Perolehan (Rp)', 'Target (Rp)', 'Status Target', 'Keterangan'],
       amilStats.map((a) => [
         a.user.amilId,
         a.user.name,
         a.user.cluster === 'Salimah' ? 'Salimah' : 'Umum',
         a.user.cluster === 'Salimah' ? (a.user.salimahPd || '-') : '-',
-        a.user.proda,
+        normalizeDomisiliName(a.user.proda),
         a.txCount,
         a.achieved,
         settings.targetAmount,
@@ -411,7 +411,7 @@ export default function AdminPortal({
         'No BSZ',
         'Tanggal',
         'Status',
-        'Proda',
+        'Asal Domisili',
         'ID Relawan',
         'Relawan',
         'Klaster',
@@ -639,10 +639,10 @@ export default function AdminPortal({
           </div>
         </div>
 
-        {/* 7 Kab/Kota Babel + Prowil (Klaster Umum) — Grafik Batang Vertikal */}
+        {/* 7 Kab/Kota Babel (Asal Domisili · Klaster Umum) — Grafik Batang Vertikal */}
         <VerticalColumnChartCard
-          title={`Perolehan 7 Kab/Kota Babel + Prowil${activeBucket ? ` (${activeBucket.label})` : ''}`}
-          subtitle={`Khusus relawan klaster Umum (terpisah dari Salimah) · Total Proda Umum: ${rp(prodaStats.totalAll)}`}
+          title={`Perolehan Per Asal Domisili (7 Kab/Kota Babel)${activeBucket ? ` (${activeBucket.label})` : ''}`}
+          subtitle={`Khusus relawan klaster Umum (terpisah dari Salimah) · Total Umum: ${rp(prodaStats.totalAll)}`}
           accent="indigo"
           items={prodaStats.list.map((p) => ({
             key: p.name,
@@ -730,7 +730,7 @@ export default function AdminPortal({
                   <div className="min-w-0">
                     <div className="font-bold text-sm text-slate-900 truncate">{user.name}</div>
                     <div className="text-xs text-slate-500 truncate">
-                      {user.amilId} · Proda {user.proda} · {txCount} transaksi SAH
+                      {user.amilId} · {normalizeDomisiliName(user.proda)} · {txCount} transaksi SAH
                     </div>
                   </div>
                   <div className="text-right shrink-0">
@@ -798,7 +798,7 @@ export default function AdminPortal({
                         </span>
                       </div>
                       <div className="text-xs text-slate-500 truncate">
-                        {inv.email} · {inv.amilId} · Proda {inv.proda}
+                        {inv.email} · {inv.amilId} · {normalizeDomisiliName(inv.proda)}
                       </div>
                     </div>
                     <button
@@ -870,7 +870,7 @@ export default function AdminPortal({
                       )}
                     </div>
                     <div className="text-xs text-slate-500 truncate">
-                      {u.email} · {u.amilId} · Proda {u.proda}
+                      {u.email} · {u.amilId} · {normalizeDomisiliName(u.proda)}
                     </div>
                   </div>
                   <button
@@ -884,7 +884,7 @@ export default function AdminPortal({
                               form: {
                                 name: u.name,
                                 role: u.role,
-                                proda: u.proda,
+                                proda: normalizeDomisiliName(u.proda),
                                 cluster: u.cluster === 'Salimah' ? 'Salimah' : 'Umum',
                                 salimahPd: u.salimahPd || SALIMAH_PD_LIST[0],
                                 amilId: u.amilId,
@@ -941,7 +941,7 @@ export default function AdminPortal({
                       </div>
                       <div>
                         <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                          Wilayah Tugas (Proda)
+                          Asal Domisili
                         </label>
                         <select
                           value={editingUser.form.proda}
@@ -1056,7 +1056,7 @@ export default function AdminPortal({
               ['Rekap Per Rekening (Total & Masing-Masing)', exportByAccount],
               ['Rekap Per Salimah Bangka Belitung/PD', exportBySalimahPd],
               ['Per Segmen Akad', exportBySegment],
-              ['Per 7 Kab/Kota + Prowil', exportByProda],
+              ['Per Asal Domisili (7 Kab/Kota)', exportByProda],
               ['Evaluasi Target Relawan (incl. Klaster & PD)', exportByAmil],
               ['Seluruh Transaksi Lengkap', exportAllTransactions],
             ].map(([label, fn]) => (

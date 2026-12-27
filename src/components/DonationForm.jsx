@@ -266,7 +266,7 @@ export default function DonationForm({
             {editDonation ? `Revisi Laporan ${editDonation.regNo}` : 'Input Laporan Donasi'}
           </h2>
           <p className="text-xs text-slate-500">
-            Relawan: {profile.name} ({profile.amilId}) · Proda {profile.proda}
+            Relawan: {profile.name} ({profile.amilId}) · {profile.proda}
           </p>
         </div>
         {onCancel && (

@@ -9,7 +9,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { STATUS_META, fmtDate, formatBankAccountValue, rp } from '../lib/constants';
+import { STATUS_META, fmtDate, formatBankAccountValue, normalizeDomisiliName, rp } from '../lib/constants';
 import {
   buildSampleCsv,
   findMutationMatch,
@@ -73,7 +73,7 @@ export default function OperatorPortal({
   const filteredPending = useMemo(() => {
     const q = search.trim().toLowerCase();
     return pendingDonations.filter((d) => {
-      if (prodaFilter !== 'Semua' && d.proda !== prodaFilter) return false;
+      if (prodaFilter !== 'Semua' && normalizeDomisiliName(d.proda) !== prodaFilter) return false;
       if (payFilter === 'Transfer' && d.paymentMethod !== 'Transfer') return false;
       if (payFilter === 'Tunai' && d.paymentMethod !== 'Cash') return false;
       if (q) {
@@ -288,7 +288,7 @@ export default function OperatorPortal({
                       </div>
                       <div className="flex items-center gap-2 flex-wrap text-[11px]">
                         <span className="text-slate-500">
-                          {d.amilName} · Proda {d.proda} · {fmtDate(d.donationDate)}
+                          {d.amilName} · {normalizeDomisiliName(d.proda)} · {fmtDate(d.donationDate)}
                         </span>
                         {isCash ? (
                           <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 font-semibold border border-sky-200">
