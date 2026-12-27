@@ -159,7 +159,14 @@ export async function ensureUserProfile(firebaseUser, prodaList) {
       createdAt: now,
       updatedAt: now,
     };
-    await setDoc(ref, profile);
+    if (inviteData && emailLower) {
+      const batch = writeBatch(db);
+      batch.set(ref, profile);
+      batch.delete(doc(db, 'staff_invites', emailLower));
+      await batch.commit();
+    } else {
+      await setDoc(ref, profile);
+    }
     return { id: firebaseUser.uid, ...profile };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `users/${firebaseUser.uid}`);
@@ -688,6 +695,10 @@ export async function updateUserByAdmin(targetUser, updates, actor) {
   };
   try {
     await updateDoc(doc(db, 'users', targetUser.uid), payload);
+    const emailLower = String(targetUser.email || '').trim().toLowerCase();
+    if (emailLower) {
+      await deleteDoc(doc(db, 'staff_invites', emailLower)).catch(() => {});
+    }
     await writeAuditLog({
       action: 'UPDATE_USER',
       entityType: 'user',
@@ -844,9 +855,10 @@ export async function pruneVerifiedProofsBefore(cutoffDate, donations, actor) {
     }
 
     let freedBytes = 0;
-    for (let i = 0; i < toDelete.length; i += 400) {
+    // Keep <= 6 deletions per batch so promoted Admins stay well under Firestore's 20 exists()/get() rule-read limit per batch
+    for (let i = 0; i < toDelete.length; i += 6) {
       const batch = writeBatch(db);
-      for (const d of toDelete.slice(i, i + 400)) {
+      for (const d of toDelete.slice(i, i + 6)) {
         const proof = existingProofsMap[d.id];
         freedBytes += Number(proof?.sizeBytes || proof?.imageData?.length || 0);
         batch.delete(doc(db, 'donation_proofs', d.id));
@@ -1295,6 +1307,125 @@ export async function rejectRelawanIdRequest(targetUser, reason, actor) {
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `users/${targetUser.uid}`);
+  }
+}
+
+async function deleteDocRefsInBatches(refs) {
+  for (let i = 0; i < refs.length; i += 400) {
+    const batch = writeBatch(db);
+    refs.slice(i, i + 400).forEach((ref) => batch.delete(ref));
+    await batch.commit();
+  }
+}
+
+export async function resetTestData({ includeTestUsers = false } = {}, actor) {
+  const actorEmail = String(actor?.email || '').toLowerCase();
+  if (actorEmail !== BOOTSTRAP_ADMIN_EMAIL.toLowerCase()) {
+    throw new Error('Reset data uji coba hanya dapat dijalankan oleh Pemilik Utama.');
+  }
+
+  try {
+    // 1. Delete proofs first, then donations, donors, and bank mutations
+    const [proofsSnap, donationsSnap, donorsSnap, mutationsSnap] = await Promise.all([
+      getDocs(collection(db, 'donation_proofs')),
+      getDocs(collection(db, 'donations')),
+      getDocs(collection(db, 'donors')),
+      getDocs(collection(db, 'bank_mutations')),
+    ]);
+
+    await deleteDocRefsInBatches(proofsSnap.docs.map((d) => d.ref));
+    await deleteDocRefsInBatches(donationsSnap.docs.map((d) => d.ref));
+    await deleteDocRefsInBatches(donorsSnap.docs.map((d) => d.ref));
+    await deleteDocRefsInBatches(mutationsSnap.docs.map((d) => d.ref));
+
+    let deletedUsersCount = 0;
+    let unlinkedRosterCount = 0;
+
+    // 2. Optionally delete non-admin test user accounts, their stale invites, & unlink their Relawan Roster IDs
+    if (includeTestUsers) {
+      const [usersSnap, rosterSnap, invitesSnap] = await Promise.all([
+        getDocs(collection(db, 'users')),
+        getDocs(collection(db, 'relawan_roster')),
+        getDocs(collection(db, 'staff_invites')),
+      ]);
+
+      const testUsers = usersSnap.docs.filter((d) => {
+        const data = d.data() || {};
+        const emailLower = String(data.email || '').toLowerCase();
+        return (
+          d.id !== actor.uid &&
+          data.role !== 'admin' &&
+          emailLower !== BOOTSTRAP_ADMIN_EMAIL.toLowerCase()
+        );
+      });
+
+      const deletedUidSet = new Set(testUsers.map((d) => d.id));
+      const deletedEmailSet = new Set(
+        testUsers.map((d) => String(d.data()?.email || '').toLowerCase()).filter(Boolean)
+      );
+
+      if (testUsers.length > 0) {
+        await deleteDocRefsInBatches(testUsers.map((d) => d.ref));
+        deletedUsersCount = testUsers.length;
+
+        const invitesToDelete = invitesSnap.docs.filter((d) =>
+          deletedEmailSet.has(String(d.id || d.data()?.email || '').toLowerCase())
+        );
+        if (invitesToDelete.length > 0) {
+          await deleteDocRefsInBatches(invitesToDelete.map((d) => d.ref));
+        }
+
+        const now = new Date().toISOString();
+        const rosterToUnlink = rosterSnap.docs.filter((d) => {
+          const r = d.data() || {};
+          return (
+            r.status === 'linked' &&
+            (deletedUidSet.has(r.linkedUid) ||
+              deletedEmailSet.has(String(r.linkedEmail || '').toLowerCase()))
+          );
+        });
+
+        for (let i = 0; i < rosterToUnlink.length; i += 400) {
+          const batch = writeBatch(db);
+          rosterToUnlink.slice(i, i + 400).forEach((d) => {
+            batch.update(d.ref, {
+              status: 'available',
+              linkedUid: '',
+              linkedEmail: '',
+              linkedName: '',
+              updatedAt: now,
+            });
+          });
+          await batch.commit();
+        }
+        unlinkedRosterCount = rosterToUnlink.length;
+      }
+    }
+
+    const counts = {
+      proofs: proofsSnap.size,
+      donations: donationsSnap.size,
+      donors: donorsSnap.size,
+      mutations: mutationsSnap.size,
+      users: deletedUsersCount,
+      unlinkedRoster: unlinkedRosterCount,
+    };
+
+    await writeAuditLog({
+      action: 'RESET_TEST_DATA',
+      entityType: 'app_settings',
+      entityId: 'reset_test_data',
+      actor,
+      summary: `Reset data uji coba: ${counts.donations} transaksi, ${counts.proofs} foto, ${counts.donors} donatur, ${counts.mutations} mutasi bank${
+        includeTestUsers
+          ? `, ${counts.users} akun non-admin (${counts.unlinkedRoster} ID kembali Tersedia)`
+          : ''
+      }`,
+    });
+
+    return counts;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, 'reset_test_data');
   }
 }
 

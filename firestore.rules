@@ -55,22 +55,25 @@ rules_version = '2';
 //
 // Access Matrix (Multi-Admin explicitly requested by user: Bootstrap Admin 'liviomayesta10@gmail.com' + Admin-promoted/invited admins):
 // - users/{uid}: get: owner or admin; list: admin; create: owner (bootstrap admin / staff_invites -> verified; uninvited -> unclaimed relawan);
-//   update: active owner (name/phone/updatedAt if verified; or manual ID request -> pending_approval if unclaimed/pending_approval) or admin (bootstrap admin protected); delete: never.
-// - staff_invites/{emailKey}: get: admin or verified email matching emailKey; list/create/update/delete: admin only.
+//   update: active owner (name/phone/updatedAt if verified; or manual ID request -> pending_approval if unclaimed/pending_approval) or admin (bootstrap admin protected);
+//   delete: bootstrap admin only (for non-admin, non-self test account reset).
+// - staff_invites/{emailKey}: get: admin or verified email matching emailKey; list/create/update: admin only;
+//   delete: admin, or verified invitee atomically when claiming users/{uid} (single-use consumption).
 // - relawan_roster/{relawanId}: get/list/create/update: admin only; delete: admin only when status == 'available'.
 // - app_settings/main: get: authenticated; list: never; create/update: admin (updatedBy verified); delete: never.
 // - donors/{donorId}: get: operator/admin or verified active owner (null-safe on UID-prefixed ID);
-//   list: operator/admin or verified active ownerUid; create/update: verified owner or admin; delete: admin.
+//   list: operator/admin or verified active ownerUid; create/update: verified owner or admin; delete: bootstrap admin only (test-data reset).
 // - donations/{donationId}: get/list: operator/admin, verified active amilUid, or verified donorEmail match;
 //   create: verified active user (attribution/proda/items/sum verified, status pending);
-//   update: operator/admin on pending -> verified/rejected (verified locks doc), or verified amilUid/admin on rejected -> pending; delete: never.
+//   update: operator/admin on pending -> verified/rejected (verified locks doc), or verified amilUid/admin on rejected -> pending;
+//   delete: bootstrap admin only (explicitly requested test-data reset).
 // - donation_proofs/{donationId}: get: operator/admin, verified active amilUid, or verified donorEmail (null-safe via parent donation);
 //   list: admin only (for annual full backup & archive cleanup);
 //   create: verified active owner relawan for own pending donation;
 //   update: verified owner relawan or admin only while parent donation is pending or rejected (locked once verified);
-//   delete: admin only, and ONLY when parent donation status == 'verified' (annual archive photo pruning).
-// - bank_mutations/{mutationId}: get/list/create/update: operator/admin (bidirectional verification); delete: admin.
-// - audit_logs/{logId}: get/list: admin only; create: verified active user with verified actor/role/action/entity; update/delete: never.
+//   delete: bootstrap admin (test-data reset), or admin when parent donation status == 'verified' (annual archive photo pruning).
+// - bank_mutations/{mutationId}: get/list/create/update: operator/admin (bidirectional verification); delete: bootstrap admin only (test-data reset).
+// - audit_logs/{logId}: get/list: admin only; create: verified active user with verified actor/role/action/entity (RESET_TEST_DATA bootstrap admin only); update/delete: never.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -435,6 +438,7 @@ service cloud.firestore {
             && request.resource.data.get('idStatus', 'verified') == 'verified')
           || (!isBootstrapAdmin()
             && hasActiveInvite(request.auth.token.email.lower())
+            && !existsAfter(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower()))
             && request.resource.data.role == inviteData(request.auth.token.email.lower()).role
             && request.resource.data.proda == inviteData(request.auth.token.email.lower()).proda
             && request.resource.data.amilId == inviteData(request.auth.token.email.lower()).amilId
@@ -475,7 +479,10 @@ service cloud.firestore {
             ])
             && isStringBetween(request.resource.data.get('requestedProda', ''), 1, 60)
             && isStringBetween(request.resource.data.get('requestedAt', ''), 1, 40)));
-      allow delete: if false;
+      allow delete: if isBootstrapAdmin()
+        && uid != request.auth.uid
+        && resource.data.get('email', '') != 'liviomayesta10@gmail.com'
+        && resource.data.get('role', '') != 'admin';
     }
 
     match /staff_invites/{emailKey} {
@@ -489,7 +496,12 @@ service cloud.firestore {
       allow update: if isAdmin()
         && isValidStaffInvite(request.resource.data, emailKey)
         && areImmutableFieldsUnchanged(['email', 'createdByUid', 'createdByName', 'createdAt']);
-      allow delete: if isAdmin();
+      allow delete: if isAdmin()
+        || (isVerifiedEmail()
+          && emailKey == request.auth.token.email.lower()
+          && resource.data.get('active', false) == true
+          && !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)));
     }
 
     match /relawan_roster/{relawanId} {
@@ -529,7 +541,7 @@ service cloud.firestore {
         && isValidDonor(request.resource.data)
         && areImmutableFieldsUnchanged(['ownerUid', 'proda', 'createdAt'])
         && (isAdmin() || resource.data.ownerUid == request.auth.uid);
-      allow delete: if isAdmin();
+      allow delete: if isBootstrapAdmin();
     }
 
     match /donations/{donationId} {
@@ -594,7 +606,7 @@ service cloud.firestore {
             && request.resource.data.get('rejectionReason', '') == ''
             && request.resource.data.get('bszNumber', '') == ''
             && request.resource.data.get('matchedMutationId', '') == ''));
-      allow delete: if false;
+      allow delete: if isBootstrapAdmin();
     }
 
     match /donation_proofs/{donationId} {
@@ -623,9 +635,10 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/donations/$(donationId)).data.status == 'pending'
         && (resource.data.amilUid == request.auth.uid || isAdmin())
         && request.resource.data.donorEmail == getAfter(/databases/$(database)/documents/donations/$(donationId)).data.donorEmail;
-      allow delete: if isAdmin()
-        && parentDonationExists(donationId)
-        && parentDonationData(donationId).status == 'verified';
+      allow delete: if isBootstrapAdmin()
+        || (isAdmin()
+          && parentDonationExists(donationId)
+          && parentDonationData(donationId).status == 'verified');
     }
 
     match /bank_mutations/{mutationId} {
@@ -651,7 +664,7 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/donations/$(request.resource.data.get('matchedDonationId', ''))).data.status == 'verified'
         && get(/databases/$(database)/documents/donations/$(request.resource.data.get('matchedDonationId', ''))).data.regNo == request.resource.data.get('matchedRegNo', '')
         && get(/databases/$(database)/documents/donations/$(request.resource.data.get('matchedDonationId', ''))).data.get('matchedMutationId', '') == mutationId;
-      allow delete: if isAdmin();
+      allow delete: if isBootstrapAdmin();
     }
 
     match /audit_logs/{logId} {
@@ -661,7 +674,12 @@ service cloud.firestore {
         && isValidAuditLog(request.resource.data)
         && request.resource.data.actorUid == request.auth.uid
         && request.resource.data.actorName == currentUserData().get('name', '')
-        && ((isAdmin()
+        && ((isBootstrapAdmin()
+            && request.resource.data.actorRole == 'admin'
+            && request.resource.data.action == 'RESET_TEST_DATA'
+            && request.resource.data.entityType == 'app_settings'
+            && request.resource.data.entityId == 'reset_test_data')
+          || (isAdmin()
             && request.resource.data.actorRole == 'admin'
             && request.resource.data.action in [
               'SUBMIT_DONATION', 'REVISE_DONATION', 'VERIFY_DONATION',

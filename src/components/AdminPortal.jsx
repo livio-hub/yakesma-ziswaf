@@ -1060,6 +1060,7 @@ export default function AdminPortal({
           profile={profile}
           settings={settings}
           users={users}
+          relawanRoster={relawanRoster}
           donors={donors}
           donations={donations}
           dbMutations={dbMutations}

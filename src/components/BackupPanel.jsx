@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Archive,
   CheckCircle2,
   Database,
@@ -7,15 +8,17 @@ import {
   FileJson,
   FileSpreadsheet,
   HardDrive,
+  RotateCcw,
   ShieldCheck,
   Trash2,
   Upload,
 } from 'lucide-react';
-import { rp, todayIso } from '../lib/constants';
+import { BOOTSTRAP_ADMIN_EMAIL, rp, todayIso } from '../lib/constants';
 import { downloadCsvReport } from '../lib/csvParser';
 import {
   fetchAllDonationProofs,
   pruneVerifiedProofsBefore,
+  resetTestData,
 } from '../lib/dataService';
 
 function timestampSlug() {
@@ -42,6 +45,7 @@ export default function BackupPanel({
   profile,
   settings,
   users = [],
+  relawanRoster = [],
   donors = [],
   donations = [],
   dbMutations = [],
@@ -58,7 +62,32 @@ export default function BackupPanel({
   const [pruning, setPruning] = useState(false);
   const [pruneNotice, setPruneNotice] = useState('');
 
+  // Reset test data state (Bootstrap Owner only)
+  const [resetIncludeUsers, setResetIncludeUsers] = useState(false);
+  const [resetConfirmText, setResetConfirmText] = useState('');
+  const [resetting, setResetting] = useState(false);
+  const [resetNotice, setResetNotice] = useState('');
+
   const isAdminScope = roleScope === 'admin';
+  const isBootstrapOwner =
+    isAdminScope &&
+    String(profile?.email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+  const testUsersCount = useMemo(
+    () =>
+      users.filter((u) => {
+        const em = String(u.email || '').toLowerCase();
+        return (
+          u.uid !== profile?.uid &&
+          u.role !== 'admin' &&
+          em !== BOOTSTRAP_ADMIN_EMAIL.toLowerCase()
+        );
+      }).length,
+    [users, profile?.uid]
+  );
+  const linkedRosterCount = useMemo(
+    () => relawanRoster.filter((r) => r.status === 'linked').length,
+    [relawanRoster]
+  );
   const verifiedTotal = donations
     .filter((d) => d.status === 'verified')
     .reduce((sum, d) => sum + (Number(d.totalAmount) || 0), 0);
@@ -186,6 +215,29 @@ export default function BackupPanel({
       setPruneNotice(`Gagal membersihkan foto: ${err.message}`);
     } finally {
       setPruning(false);
+    }
+  };
+
+  const handleResetTestData = async () => {
+    if (!isBootstrapOwner) return;
+    if (resetConfirmText.trim().toUpperCase() !== 'RESET UJI COBA') return;
+    setResetting(true);
+    setResetNotice('');
+    try {
+      const counts = await resetTestData({ includeTestUsers: resetIncludeUsers }, profile);
+      const summary = `Reset berhasil! Dihapus: ${counts.donations} transaksi, ${counts.proofs} foto bukti, ${counts.donors} data donatur, ${counts.mutations} mutasi bank${
+        resetIncludeUsers
+          ? `, ${counts.users} akun non-admin (${counts.unlinkedRoster} ID Relawan dikembalikan ke Tersedia)`
+          : ''
+      }. Data Master (256 ID, 2 Rekening BSI, 24 Akad & Admin) tetap utuh.`;
+      setResetNotice(summary);
+      setResetConfirmText('');
+      setResetIncludeUsers(false);
+      showToast('Data uji coba berhasil dibersihkan.');
+    } catch (err) {
+      setResetNotice(`Gagal mereset data uji coba: ${err.message}`);
+    } finally {
+      setResetting(false);
     }
   };
 
@@ -538,6 +590,93 @@ export default function BackupPanel({
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Reset Data Uji Coba (Khusus Pemilik Utama) */}
+      {isBootstrapOwner && (
+        <div className="bg-white border-2 border-rose-200 rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-xs">
+          <div className="flex items-start gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 grid place-items-center shrink-0">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="font-bold text-sm text-rose-950 flex items-center gap-1.5 flex-wrap">
+                Reset Data Uji Coba
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                  Khusus Pemilik Utama
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                Gunakan setelah selesai menguji semua alur untuk mengosongkan kembali data transaksi, foto bukti, donatur, dan mutasi CSV.
+                <b> Master 256 ID Relawan, 2 Rekening BSI, 24 Akad, Pengaturan Periode, dan akun Admin tetap utuh.</b>
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 text-center text-xs">
+            <div className="rounded-xl bg-rose-50/70 border border-rose-100 p-2">
+              <div className="font-bold text-base text-rose-800 tabular-nums">{donations.length}</div>
+              <div className="text-[11px] text-rose-700">Transaksi & Foto</div>
+            </div>
+            <div className="rounded-xl bg-rose-50/70 border border-rose-100 p-2">
+              <div className="font-bold text-base text-rose-800 tabular-nums">{donors.length}</div>
+              <div className="text-[11px] text-rose-700">Data Donatur</div>
+            </div>
+            <div className="rounded-xl bg-rose-50/70 border border-rose-100 p-2">
+              <div className="font-bold text-base text-rose-800 tabular-nums">{dbMutations.length}</div>
+              <div className="text-[11px] text-rose-700">Mutasi CSV</div>
+            </div>
+          </div>
+
+          <label className="flex items-start gap-2 rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={resetIncludeUsers}
+              onChange={(e) => setResetIncludeUsers(e.target.checked)}
+              className="accent-rose-600 mt-0.5 rounded"
+            />
+            <span>
+              <b>Sekalian reset akun Relawan/Operator uji coba ({testUsersCount} akun non-admin)</b> dan kembalikan tautan ID Relawan-nya ({linkedRosterCount} ID tertaut) ke status <b>Tersedia</b>. Akun Admin tidak akan dihapus.
+            </span>
+          </label>
+
+          <div className="space-y-2">
+            <label className="block text-[11px] font-semibold text-rose-900">
+              Ketik <span className="font-mono bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded">RESET UJI COBA</span> untuk mengaktifkan tombol hapus:
+            </label>
+            <div className="grid sm:grid-cols-[1fr_auto] gap-2">
+              <input
+                type="text"
+                value={resetConfirmText}
+                onChange={(e) => setResetConfirmText(e.target.value)}
+                placeholder="Ketik: RESET UJI COBA"
+                className="w-full rounded-xl border border-rose-300 px-3 py-2 text-xs font-mono uppercase focus:outline-none focus:border-rose-600"
+              />
+              <button
+                type="button"
+                disabled={
+                  resetting ||
+                  resetConfirmText.trim().toUpperCase() !== 'RESET UJI COBA' ||
+                  (donations.length === 0 &&
+                    donors.length === 0 &&
+                    dbMutations.length === 0 &&
+                    (!resetIncludeUsers || testUsersCount === 0))
+                }
+                onClick={handleResetTestData}
+                className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-45 transition"
+              >
+                <RotateCcw className="w-4 h-4" />
+                {resetting ? 'Membersihkan Data...' : 'Hapus & Reset Data Uji Coba'}
+              </button>
+            </div>
+          </div>
+
+          {resetNotice && (
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-900">
+              {resetNotice}
+            </div>
+          )}
         </div>
       )}
 
