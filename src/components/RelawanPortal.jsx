@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Banknote,
@@ -16,6 +16,9 @@ import {
 } from '../lib/constants';
 import { updateOwnPhoneAndName } from '../lib/dataService';
 import DonationForm from './DonationForm';
+import PaginationBar from './PaginationBar';
+
+const PAGE_SIZE = 20;
 
 export default function RelawanPortal({
   activeTab,
@@ -35,6 +38,7 @@ export default function RelawanPortal({
 }) {
   const [statusFilter, setStatusFilter] = useState('Semua');
   const [search, setSearch] = useState('');
+  const [historyPage, setHistoryPage] = useState(1);
   const [profName, setProfName] = useState(profile.name || '');
   const [profPhone, setProfPhone] = useState(profile.phone || '');
   const [savingProf, setSavingProf] = useState(false);
@@ -63,6 +67,16 @@ export default function RelawanPortal({
       return true;
     });
   }, [myDonations, statusFilter, search]);
+
+  useEffect(() => {
+    setHistoryPage(1);
+  }, [statusFilter, search]);
+
+  const safeHistoryPage = Math.min(historyPage, Math.max(1, Math.ceil(filteredHistory.length / PAGE_SIZE)));
+  const pagedHistory = useMemo(
+    () => filteredHistory.slice((safeHistoryPage - 1) * PAGE_SIZE, safeHistoryPage * PAGE_SIZE),
+    [filteredHistory, safeHistoryPage]
+  );
 
   if (activeTab === 'beranda') {
     return (
@@ -275,46 +289,54 @@ export default function RelawanPortal({
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100 overflow-hidden shadow-xs">
-          {filteredHistory.length === 0 ? (
-            <div className="p-10 text-center text-sm text-slate-500">Tidak ada transaksi ditemukan.</div>
-          ) : (
-            filteredHistory.map((d) => {
-              const st = STATUS_META[d.status] || STATUS_META.pending;
-              return (
-                <button
-                  key={d.id}
-                  type="button"
-                  onClick={() => onSelectDonation(d, null)}
-                  className="w-full text-left p-4 hover:bg-slate-50 flex items-start justify-between gap-3"
-                >
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-bold text-sm text-slate-900">{d.donorName}</span>
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${st.badgeClass}`}>
-                        {st.label}
-                      </span>
-                    </div>
-                    <div className="text-xs text-slate-600 truncate">
-                      {(d.items || []).map((i) => i.akad).join(', ')}
-                    </div>
-                    <div className="text-[11px] text-slate-500">
-                      {d.regNo} · {d.paymentMethod === 'Cash' ? 'Tunai' : 'Transfer'} · {fmtDate(d.donationDate)}
-                    </div>
-                    {d.status === 'rejected' && d.rejectionReason && (
-                      <div className="text-xs text-rose-600 font-medium pt-0.5">
-                        Ditolak: {d.rejectionReason}
+        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+          <div className="divide-y divide-slate-100">
+            {filteredHistory.length === 0 ? (
+              <div className="p-10 text-center text-sm text-slate-500">Tidak ada transaksi ditemukan.</div>
+            ) : (
+              pagedHistory.map((d) => {
+                const st = STATUS_META[d.status] || STATUS_META.pending;
+                return (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => onSelectDonation(d, null)}
+                    className="w-full text-left p-4 hover:bg-slate-50 flex items-start justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-bold text-sm text-slate-900">{d.donorName}</span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${st.badgeClass}`}>
+                          {st.label}
+                        </span>
                       </div>
-                    )}
-                  </div>
-                  <div className="text-right shrink-0">
-                    <div className="font-bold text-sm tabular-nums">{rp(d.totalAmount)}</div>
-                    <div className="text-[11px] text-emerald-700 font-semibold mt-1">Detail ›</div>
-                  </div>
-                </button>
-              );
-            })
-          )}
+                      <div className="text-xs text-slate-600 truncate">
+                        {(d.items || []).map((i) => i.akad).join(', ')}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {d.regNo} · {d.paymentMethod === 'Cash' ? 'Tunai' : 'Transfer'} · {fmtDate(d.donationDate)}
+                      </div>
+                      {d.status === 'rejected' && d.rejectionReason && (
+                        <div className="text-xs text-rose-600 font-medium pt-0.5">
+                          Ditolak: {d.rejectionReason}
+                        </div>
+                      )}
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="font-bold text-sm tabular-nums">{rp(d.totalAmount)}</div>
+                      <div className="text-[11px] text-emerald-700 font-semibold mt-1">Detail ›</div>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+          <PaginationBar
+            page={safeHistoryPage}
+            totalItems={filteredHistory.length}
+            pageSize={PAGE_SIZE}
+            onPageChange={setHistoryPage}
+          />
         </div>
       </div>
     );

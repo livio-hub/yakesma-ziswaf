@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Database,
@@ -17,6 +17,9 @@ import {
 } from '../lib/csvParser';
 import { importBankMutationsToDb } from '../lib/dataService';
 import BackupPanel from './BackupPanel';
+import PaginationBar from './PaginationBar';
+
+const PAGE_SIZE = 20;
 
 export default function OperatorPortal({
   activeTab,
@@ -34,6 +37,8 @@ export default function OperatorPortal({
   const [payFilter, setPayFilter] = useState('Semua');
   const [histFilter, setHistFilter] = useState('Semua');
   const [search, setSearch] = useState('');
+  const [pendingPage, setPendingPage] = useState(1);
+  const [historyPage, setHistoryPage] = useState(1);
 
   // CSV state
   const [csvStorageMode, setCsvStorageMode] = useState('db'); // 'db' | 'session'
@@ -93,6 +98,26 @@ export default function OperatorPortal({
         return true;
       });
   }, [donations, histFilter, search]);
+
+  useEffect(() => {
+    setPendingPage(1);
+  }, [prodaFilter, payFilter, search]);
+
+  useEffect(() => {
+    setHistoryPage(1);
+  }, [histFilter, search]);
+
+  const safePendingPage = Math.min(pendingPage, Math.max(1, Math.ceil(filteredPending.length / PAGE_SIZE)));
+  const pagedPending = useMemo(
+    () => filteredPending.slice((safePendingPage - 1) * PAGE_SIZE, safePendingPage * PAGE_SIZE),
+    [filteredPending, safePendingPage]
+  );
+
+  const safeHistoryPage = Math.min(historyPage, Math.max(1, Math.ceil(filteredHistory.length / PAGE_SIZE)));
+  const pagedHistory = useMemo(
+    () => filteredHistory.slice((safeHistoryPage - 1) * PAGE_SIZE, safeHistoryPage * PAGE_SIZE),
+    [filteredHistory, safeHistoryPage]
+  );
 
   const handleCsvUpload = async (e) => {
     const file = e.target.files?.[0];
@@ -236,59 +261,67 @@ export default function OperatorPortal({
         </div>
 
         {/* List */}
-        <div className="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100 overflow-hidden shadow-xs">
-          {filteredPending.length === 0 ? (
-            <div className="p-10 text-center text-sm text-slate-500">
-              Tidak ada transaksi yang menunggu verifikasi.
-            </div>
-          ) : (
-            filteredPending.map((d) => {
-              const m = matchMap[d.id];
-              const isCash = d.paymentMethod === 'Cash';
-              return (
-                <button
-                  key={d.id}
-                  type="button"
-                  onClick={() => onSelectDonation(d, m)}
-                  className="w-full text-left p-4 hover:bg-slate-50 transition flex items-start justify-between gap-3"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-bold text-sm text-slate-900 truncate">{d.donorName}</span>
-                      <span className="text-[11px] font-mono text-slate-400">{d.regNo}</span>
-                    </div>
-                    <div className="text-xs text-slate-600 truncate">
-                      {(d.items || []).map((i) => i.akad).join(', ')}
-                    </div>
-                    <div className="flex items-center gap-2 flex-wrap text-[11px]">
-                      <span className="text-slate-500">
-                        {d.amilName} · Proda {d.proda} · {fmtDate(d.donationDate)}
-                      </span>
-                      {isCash ? (
-                        <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 font-semibold border border-sky-200">
-                          Tunai (Relawan)
+        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+          <div className="divide-y divide-slate-100">
+            {filteredPending.length === 0 ? (
+              <div className="p-10 text-center text-sm text-slate-500">
+                Tidak ada transaksi yang menunggu verifikasi.
+              </div>
+            ) : (
+              pagedPending.map((d) => {
+                const m = matchMap[d.id];
+                const isCash = d.paymentMethod === 'Cash';
+                return (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => onSelectDonation(d, m)}
+                    className="w-full text-left p-4 hover:bg-slate-50 transition flex items-start justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-bold text-sm text-slate-900 truncate">{d.donorName}</span>
+                        <span className="text-[11px] font-mono text-slate-400">{d.regNo}</span>
+                      </div>
+                      <div className="text-xs text-slate-600 truncate">
+                        {(d.items || []).map((i) => i.akad).join(', ')}
+                      </div>
+                      <div className="flex items-center gap-2 flex-wrap text-[11px]">
+                        <span className="text-slate-500">
+                          {d.amilName} · Proda {d.proda} · {fmtDate(d.donationDate)}
                         </span>
-                      ) : m ? (
-                        <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">
-                          Mutasi Cocok
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 font-semibold border border-rose-200">
-                          Belum di Mutasi
-                        </span>
-                      )}
+                        {isCash ? (
+                          <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 font-semibold border border-sky-200">
+                            Tunai (Relawan)
+                          </span>
+                        ) : m ? (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">
+                            Mutasi Cocok
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 font-semibold border border-rose-200">
+                            Belum di Mutasi
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <div className="font-bold text-sm sm:text-base text-slate-900 tabular-nums">
-                      {rp(d.totalAmount)}
+                    <div className="text-right shrink-0">
+                      <div className="font-bold text-sm sm:text-base text-slate-900 tabular-nums">
+                        {rp(d.totalAmount)}
+                      </div>
+                      <div className="text-[11px] text-emerald-700 font-semibold mt-1">Periksa ›</div>
                     </div>
-                    <div className="text-[11px] text-emerald-700 font-semibold mt-1">Periksa ›</div>
-                  </div>
-                </button>
-              );
-            })
-          )}
+                  </button>
+                );
+              })
+            )}
+          </div>
+          <PaginationBar
+            page={safePendingPage}
+            totalItems={filteredPending.length}
+            pageSize={PAGE_SIZE}
+            onPageChange={setPendingPage}
+          />
         </div>
       </div>
     );
@@ -529,39 +562,47 @@ export default function OperatorPortal({
         </div>
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100 overflow-hidden shadow-xs">
-        {filteredHistory.length === 0 ? (
-          <div className="p-10 text-center text-sm text-slate-500">Belum ada riwayat verifikasi.</div>
-        ) : (
-          filteredHistory.map((d) => {
-            const st = STATUS_META[d.status] || STATUS_META.pending;
-            return (
-              <button
-                key={d.id}
-                type="button"
-                onClick={() => onSelectDonation(d, null)}
-                className="w-full text-left p-4 hover:bg-slate-50 transition flex items-start justify-between gap-3"
-              >
-                <div className="min-w-0 space-y-0.5">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-bold text-sm text-slate-900">{d.donorName}</span>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${st.badgeClass}`}>
-                      {st.label}
-                    </span>
+      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+        <div className="divide-y divide-slate-100">
+          {filteredHistory.length === 0 ? (
+            <div className="p-10 text-center text-sm text-slate-500">Belum ada riwayat verifikasi.</div>
+          ) : (
+            pagedHistory.map((d) => {
+              const st = STATUS_META[d.status] || STATUS_META.pending;
+              return (
+                <button
+                  key={d.id}
+                  type="button"
+                  onClick={() => onSelectDonation(d, null)}
+                  className="w-full text-left p-4 hover:bg-slate-50 transition flex items-start justify-between gap-3"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-bold text-sm text-slate-900">{d.donorName}</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${st.badgeClass}`}>
+                        {st.label}
+                      </span>
+                    </div>
+                    <div className="text-xs text-slate-600 truncate">
+                      {d.regNo}
+                      {d.bszNumber ? ` · ${d.bszNumber}` : ''} · {d.paymentMethod === 'Cash' ? 'Tunai' : 'Transfer'}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Relawan: {d.amilName} ({d.proda}) · Verifikator: {d.verifiedByName || '-'}
+                    </div>
                   </div>
-                  <div className="text-xs text-slate-600 truncate">
-                    {d.regNo}
-                    {d.bszNumber ? ` · ${d.bszNumber}` : ''} · {d.paymentMethod === 'Cash' ? 'Tunai' : 'Transfer'}
-                  </div>
-                  <div className="text-[11px] text-slate-500">
-                    Relawan: {d.amilName} ({d.proda}) · Verifikator: {d.verifiedByName || '-'}
-                  </div>
-                </div>
-                <div className="font-bold text-sm tabular-nums whitespace-nowrap">{rp(d.totalAmount)}</div>
-              </button>
-            );
-          })
-        )}
+                  <div className="font-bold text-sm tabular-nums whitespace-nowrap">{rp(d.totalAmount)}</div>
+                </button>
+              );
+            })
+          )}
+        </div>
+        <PaginationBar
+          page={safeHistoryPage}
+          totalItems={filteredHistory.length}
+          pageSize={PAGE_SIZE}
+          onPageChange={setHistoryPage}
+        />
       </div>
     </div>
   );
