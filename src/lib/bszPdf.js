@@ -90,7 +90,6 @@ export function downloadBszPdf(donation) {
     ['No. WhatsApp', donation.donorWa || '-'],
     ['Tanggal Donasi', `${fmtDate(donation.donationDate)}${donation.transferTime ? ' · ' + donation.transferTime : ''}`],
     ['Metode & Tujuan', `${donation.paymentMethod === 'Cash' ? 'Tunai (Cash)' : 'Transfer'} — ${donation.destinationAccount}`],
-    ['Relawan Zakat', `${donation.amilName} (${donation.amilId}) · Proda ${donation.proda}`],
   ];
 
   doc.setFontSize(8.5);
