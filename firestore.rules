@@ -31,7 +31,7 @@ rules_version = '2';
 //   amilName (immutable, == user.name), proda (immutable, == user.proda),
 //   donorName (1..120), donorCategory (1..40), donorWa (1..30), donorEmail (required string, lowercase, <= 180),
 //   donorNpwp (<= 40), donorAddress (<= 300), senderAccountName (<= 120),
-//   items (list 1..10, EVERY element schema/size/amount validated), totalAmount (number == exact sum of items[].amount),
+//   items (list 1..5, EVERY element schema/size/amount validated), totalAmount (number == exact sum of items[].amount),
 //   donationDate (1..20), transferTime (<= 20), paymentMethod ('Transfer'|'Cash'),
 //   destinationAccount (1..120), proofFileName (<= 180), proofImageData (<= 450000, legacy fallback),
 //   hasProofDoc (optional bool), proofSizeBytes (optional number 0..450000),
@@ -177,50 +177,41 @@ service cloud.firestore {
     }
 
     function isValidHistoryEntry(entry) {
-      return entry is map
-        && entry.keys().hasAll(['at', 'actor', 'note'])
-        && entry.keys().hasOnly(['at', 'actor', 'note'])
-        && isStringBetween(entry.at, 1, 40)
-        && isStringBetween(entry.actor, 1, 120)
-        && isStringBetween(entry.note, 1, 400);
+      return entry.keys().hasOnly(['at', 'actor', 'note'])
+        && entry.at.matches('^.{1,40}$')
+        && entry.actor.matches('^.{1,120}$')
+        && entry.note.matches('^(?s).{1,400}$');
     }
 
-    function isValidDonationItem(item) {
-      return item is map
-        && item.keys().hasAll(['akad', 'segment', 'program', 'amount'])
-        && item.keys().hasOnly(['akad', 'segment', 'program', 'amount', 'note'])
-        && isStringBetween(item.akad, 1, 100)
-        && item.segment in ['Zakat', 'Infak/Sedekah', 'Wakaf', 'DSKL/Fidyah']
-        && isStringBetween(item.program, 1, 60)
-        && item.amount is number && item.amount > 0 && item.amount <= 100000000000
-        && isOptionalString(item, 'note', 200);
+    // Compact validators (Firestore caps rule evaluation at 1,000 expressions/request):
+    // - hasOnly + direct field access (a missing required field errors -> deny) replaces hasAll.
+    // - regex matches('^.{min,max}$') replaces is-string + size range checks in one call.
+    function isValidDonationItem(it) {
+      return it.keys().hasOnly(['akad', 'segment', 'program', 'amount', 'note'])
+        && it.akad.matches('^.{1,100}$')
+        && it.segment in ['Zakat', 'Infak/Sedekah', 'Wakaf', 'DSKL/Fidyah']
+        && it.program.matches('^.{1,60}$')
+        // amount > 0 errors (deny) for non-numbers; upper bound implied by totalAmount <= 1e11 == exact sum of positive items.
+        && it.amount > 0
+        && it.get('note', '').matches('^.{0,200}$');
     }
 
+    // Ternary guards evaluate ONLY the needed branch (max 5 items keeps expression count well below Firestore's 1,000 limit).
     function isValidDonationItems(items) {
-      return items is list && items.size() >= 1 && items.size() <= 10
+      return items is list && items.size() >= 1 && items.size() <= 5
         && isValidDonationItem(items[0])
-        && (items.size() <= 1 || isValidDonationItem(items[1]))
-        && (items.size() <= 2 || isValidDonationItem(items[2]))
-        && (items.size() <= 3 || isValidDonationItem(items[3]))
-        && (items.size() <= 4 || isValidDonationItem(items[4]))
-        && (items.size() <= 5 || isValidDonationItem(items[5]))
-        && (items.size() <= 6 || isValidDonationItem(items[6]))
-        && (items.size() <= 7 || isValidDonationItem(items[7]))
-        && (items.size() <= 8 || isValidDonationItem(items[8]))
-        && (items.size() <= 9 || isValidDonationItem(items[9]));
+        && (items.size() > 1 ? isValidDonationItem(items[1]) : true)
+        && (items.size() > 2 ? isValidDonationItem(items[2]) : true)
+        && (items.size() > 3 ? isValidDonationItem(items[3]) : true)
+        && (items.size() > 4 ? isValidDonationItem(items[4]) : true);
     }
 
     function hasExactItemsTotal(items, total) {
-      return (items.size() == 1 && total == items[0].amount)
-        || (items.size() == 2 && total == items[0].amount + items[1].amount)
-        || (items.size() == 3 && total == items[0].amount + items[1].amount + items[2].amount)
-        || (items.size() == 4 && total == items[0].amount + items[1].amount + items[2].amount + items[3].amount)
-        || (items.size() == 5 && total == items[0].amount + items[1].amount + items[2].amount + items[3].amount + items[4].amount)
-        || (items.size() == 6 && total == items[0].amount + items[1].amount + items[2].amount + items[3].amount + items[4].amount + items[5].amount)
-        || (items.size() == 7 && total == items[0].amount + items[1].amount + items[2].amount + items[3].amount + items[4].amount + items[5].amount + items[6].amount)
-        || (items.size() == 8 && total == items[0].amount + items[1].amount + items[2].amount + items[3].amount + items[4].amount + items[5].amount + items[6].amount + items[7].amount)
-        || (items.size() == 9 && total == items[0].amount + items[1].amount + items[2].amount + items[3].amount + items[4].amount + items[5].amount + items[6].amount + items[7].amount + items[8].amount)
-        || (items.size() == 10 && total == items[0].amount + items[1].amount + items[2].amount + items[3].amount + items[4].amount + items[5].amount + items[6].amount + items[7].amount + items[8].amount + items[9].amount);
+      return total == items[0].amount
+        + (items.size() > 1 ? items[1].amount : 0)
+        + (items.size() > 2 ? items[2].amount : 0)
+        + (items.size() > 3 ? items[3].amount : 0)
+        + (items.size() > 4 ? items[4].amount : 0);
     }
 
     function isValidSalimahPd(val) {
@@ -335,14 +326,12 @@ service cloud.firestore {
         && isStringBetween(data.updatedAt, 1, 40);
     }
 
-    function isValidDonation(data) {
-      return data.keys().hasAll([
-          'regNo', 'amilUid', 'amilId', 'amilName', 'proda',
-          'donorName', 'donorCategory', 'donorWa', 'donorEmail', 'items', 'totalAmount',
-          'donationDate', 'paymentMethod', 'destinationAccount',
-          'status', 'revisionCount', 'history', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
+    // amilUid/amilId/amilName/proda: bound on create to auth.uid + users doc (canCreateDonationWithUser), immutable on update.
+    // verifiedBy*/verifiedAt/rejectionReason/bszNumber/matchedMutationId: absent on create, forced '' on revise, bounded in verify path.
+    function isValidDonation(d) {
+      let ps = d.get('proofSizeBytes', 0);
+      let pi = d.get('proofImageData', '');
+      return d.keys().hasOnly([
           'regNo', 'amilUid', 'amilId', 'amilName', 'proda',
           'donorName', 'donorCategory', 'donorWa', 'donorEmail', 'donorNpwp', 'donorAddress', 'senderAccountName',
           'items', 'totalAmount', 'donationDate', 'transferTime', 'paymentMethod', 'destinationAccount',
@@ -350,40 +339,29 @@ service cloud.firestore {
           'verifiedByUid', 'verifiedByName', 'verifiedAt', 'rejectionReason', 'bszNumber', 'matchedMutationId',
           'history', 'createdAt', 'updatedAt'
         ])
-        && isStringBetween(data.regNo, 1, 40)
-        && isStringBetween(data.amilUid, 1, 128)
-        && isStringBetween(data.amilId, 1, 40)
-        && isStringBetween(data.amilName, 1, 120)
-        && isStringBetween(data.proda, 1, 60)
-        && isStringBetween(data.donorName, 1, 120)
-        && isStringBetween(data.donorCategory, 1, 40)
-        && isStringBetween(data.donorWa, 1, 30)
-        && data.donorEmail is string && data.donorEmail.size() <= 180 && data.donorEmail == data.donorEmail.lower()
-        && isOptionalString(data, 'donorNpwp', 40)
-        && isOptionalString(data, 'donorAddress', 300)
-        && isOptionalString(data, 'senderAccountName', 120)
-        && isValidDonationItems(data.items)
-        && data.totalAmount is number && data.totalAmount > 0 && data.totalAmount <= 100000000000
-        && hasExactItemsTotal(data.items, data.totalAmount)
-        && isStringBetween(data.donationDate, 1, 20)
-        && isOptionalString(data, 'transferTime', 20)
-        && data.paymentMethod in ['Transfer', 'Cash']
-        && isStringBetween(data.destinationAccount, 1, 120)
-        && isOptionalString(data, 'proofFileName', 180)
-        && isOptionalString(data, 'proofImageData', 450000)
-        && (!('hasProofDoc' in data) || data.hasProofDoc is bool)
-        && (!('proofSizeBytes' in data) || (data.proofSizeBytes is number && data.proofSizeBytes >= 0 && data.proofSizeBytes <= 450000))
-        && data.status in ['pending', 'verified', 'rejected']
-        && data.revisionCount is number && data.revisionCount >= 0 && data.revisionCount <= 50
-        && isOptionalString(data, 'verifiedByUid', 128)
-        && isOptionalString(data, 'verifiedByName', 120)
-        && isOptionalString(data, 'verifiedAt', 40)
-        && isOptionalString(data, 'rejectionReason', 400)
-        && isOptionalString(data, 'bszNumber', 40)
-        && isOptionalString(data, 'matchedMutationId', 128)
-        && data.history is list && data.history.size() >= 1 && data.history.size() <= 40
-        && isStringBetween(data.createdAt, 1, 40)
-        && isStringBetween(data.updatedAt, 1, 40);
+        && d.regNo.matches('^.{1,40}$')
+        && d.donorName.matches('^.{1,120}$')
+        && d.donorCategory.matches('^.{1,40}$')
+        && d.donorWa.matches('^.{1,30}$')
+        && d.donorEmail.matches('^[^A-Z]{0,180}$')
+        && d.get('donorNpwp', '').matches('^.{0,40}$')
+        && d.get('donorAddress', '').matches('^(?s).{0,300}$')
+        && d.get('senderAccountName', '').matches('^.{0,120}$')
+        && isValidDonationItems(d.items)
+        && d.totalAmount is number && d.totalAmount > 0 && d.totalAmount <= 100000000000
+        && hasExactItemsTotal(d.items, d.totalAmount)
+        && d.donationDate.matches('^.{1,20}$')
+        && d.get('transferTime', '').matches('^.{0,20}$')
+        && d.paymentMethod in ['Transfer', 'Cash']
+        && d.destinationAccount.matches('^.{1,120}$')
+        && d.get('proofFileName', '').matches('^.{0,180}$')
+        && pi is string && pi.size() <= 450000
+        && d.get('hasProofDoc', false) is bool
+        && ps is number && ps >= 0 && ps <= 450000
+        && d.revisionCount is number && d.revisionCount >= 0 && d.revisionCount <= 50
+        && d.history is list && d.history.size() >= 1 && d.history.size() <= 40
+        && d.createdAt.matches('^.{1,40}$')
+        && d.updatedAt.matches('^.{1,40}$');
     }
 
     function isValidDonationProof(data, donationId) {
@@ -537,57 +515,57 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    function canCreateDonationWithUser(u) {
+    function canCreateDonationWithUser(u, d) {
       return isVerifiedUserDoc(u)
-        && request.resource.data.amilUid == request.auth.uid
-        && request.resource.data.amilId == u.get('amilId', '')
-        && request.resource.data.amilName == u.get('name', '')
-        && request.resource.data.proda == u.get('proda', '')
-        && request.resource.data.status == 'pending'
-        && request.resource.data.revisionCount == 0
-        && request.resource.data.get('verifiedByUid', '') == ''
-        && request.resource.data.get('verifiedByName', '') == ''
-        && request.resource.data.get('verifiedAt', '') == ''
-        && request.resource.data.get('rejectionReason', '') == ''
-        && request.resource.data.get('bszNumber', '') == ''
-        && request.resource.data.get('matchedMutationId', '') == ''
-        && request.resource.data.history.size() == 1
-        && isValidHistoryEntry(request.resource.data.history[0])
-        && request.resource.data.history[0].actor == u.get('name', '');
+        && d.amilUid == request.auth.uid
+        && d.amilId == u.get('amilId', '')
+        && d.amilName == u.get('name', '')
+        && d.proda == u.get('proda', '')
+        && d.status == 'pending'
+        && d.revisionCount == 0
+        && !d.keys().hasAny(['verifiedByUid', 'verifiedByName', 'verifiedAt', 'rejectionReason', 'bszNumber', 'matchedMutationId'])
+        && d.history.size() == 1
+        && isValidHistoryEntry(d.history[0])
+        && d.history[0].actor == u.get('name', '');
     }
 
-    function canUpdateDonationWithUser(u) {
-      return request.resource.data.history[resource.data.history.size()].actor == u.get('name', '')
-        && (((isBootstrapAdmin() || isOperatorDoc(u))
-            && resource.data.status == 'pending'
-            && request.resource.data.get('verifiedByUid', '') == request.auth.uid
-            && request.resource.data.get('verifiedByName', '') == u.get('name', '')
-            && isStringBetween(request.resource.data.get('verifiedAt', ''), 1, 40)
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+    function canUpdateDonationWithUser(u, d) {
+      return d.history[resource.data.history.size()].actor == u.get('name', '')
+        && ((resource.data.status == 'pending'
+            && (isBootstrapAdmin() || isOperatorDoc(u))
+            && d.get('verifiedByUid', '') == request.auth.uid
+            && d.get('verifiedByName', '') == u.get('name', '')
+            && isStringBetween(d.get('verifiedAt', ''), 1, 40)
+            && d.diff(resource.data).affectedKeys().hasOnly([
               'status', 'verifiedByUid', 'verifiedByName', 'verifiedAt',
               'rejectionReason', 'bszNumber', 'matchedMutationId', 'history', 'updatedAt'
             ])
-            && ((request.resource.data.status == 'verified'
-                && request.resource.data.get('bszNumber', '').size() > 0
-                && request.resource.data.get('rejectionReason', '') == ''
-                && (request.resource.data.get('matchedMutationId', '') == ''
-                  || (exists(/databases/$(database)/documents/bank_mutations/$(request.resource.data.get('matchedMutationId', '')))
-                    && get(/databases/$(database)/documents/bank_mutations/$(request.resource.data.get('matchedMutationId', ''))).data.get('matchedDonationId', '') == '')))
-              || (request.resource.data.status == 'rejected'
-                && request.resource.data.get('rejectionReason', '').size() > 0
-                && request.resource.data.get('bszNumber', '') == ''
-                && request.resource.data.get('matchedMutationId', '') == '')))
-          || ((isBootstrapAdmin() || isVerifiedUserDoc(u))
+            && ((d.status == 'verified'
+                && d.get('bszNumber', '').size() > 0
+                && d.get('bszNumber', '').size() <= 40
+                && d.get('rejectionReason', '') == ''
+                && (d.get('matchedMutationId', '') == ''
+                  || (d.get('matchedMutationId', '').size() <= 128
+                    && exists(/databases/$(database)/documents/bank_mutations/$(d.get('matchedMutationId', '')))
+                    && get(/databases/$(database)/documents/bank_mutations/$(d.get('matchedMutationId', ''))).data.get('matchedDonationId', '') == '')))
+              || (d.status == 'rejected'
+                && d.get('rejectionReason', '').size() > 0
+                && d.get('rejectionReason', '').size() <= 400
+                && d.get('bszNumber', '') == ''
+                && d.get('matchedMutationId', '') == '')))
+          || (resource.data.status == 'rejected'
+            && d.status == 'pending'
+            && (isBootstrapAdmin() || isVerifiedUserDoc(u))
             && (resource.data.amilUid == request.auth.uid || isBootstrapAdmin() || isAdminDoc(u))
-            && resource.data.status == 'rejected'
-            && request.resource.data.status == 'pending'
-            && request.resource.data.revisionCount == resource.data.revisionCount + 1
-            && request.resource.data.get('verifiedByUid', '') == ''
-            && request.resource.data.get('verifiedByName', '') == ''
-            && request.resource.data.get('verifiedAt', '') == ''
-            && request.resource.data.get('rejectionReason', '') == ''
-            && request.resource.data.get('bszNumber', '') == ''
-            && request.resource.data.get('matchedMutationId', '') == ''));
+            && isValidDonation(d)
+            && areImmutableFieldsUnchanged(['regNo', 'amilUid', 'amilId', 'amilName', 'proda', 'createdAt'])
+            && d.revisionCount == resource.data.revisionCount + 1
+            && d.get('verifiedByUid', '') == ''
+            && d.get('verifiedByName', '') == ''
+            && d.get('verifiedAt', '') == ''
+            && d.get('rejectionReason', '') == ''
+            && d.get('bszNumber', '') == ''
+            && d.get('matchedMutationId', '') == ''));
     }
 
     function canCreateProofWithDocs(u, parent, donationId) {
@@ -696,14 +674,15 @@ service cloud.firestore {
         || (isVerifiedEmail() && resource.data.donorEmail == request.auth.token.email.lower());
       allow create: if userDocExists()
         && isValidDonation(request.resource.data)
-        && canCreateDonationWithUser(currentUserData());
+        && canCreateDonationWithUser(currentUserData(), request.resource.data);
+      // Verify/reject only touches whitelisted decision keys (no full re-validation needed);
+      // revise re-validates the full document. Keeps evaluation under the 1,000-expression cap.
       allow update: if userDocExists()
-        && isValidDonation(request.resource.data)
-        && areImmutableFieldsUnchanged(['regNo', 'amilUid', 'amilId', 'amilName', 'proda', 'createdAt'])
         && request.resource.data.history.size() == resource.data.history.size() + 1
         && request.resource.data.history[0:resource.data.history.size()] == resource.data.history
         && isValidHistoryEntry(request.resource.data.history[resource.data.history.size()])
-        && canUpdateDonationWithUser(currentUserData());
+        && request.resource.data.updatedAt.matches('^.{1,40}$')
+        && canUpdateDonationWithUser(currentUserData(), request.resource.data);
       allow delete: if isBootstrapAdmin();
     }
 

@@ -413,12 +413,6 @@ export async function createDonationReport(payload, actor, settings) {
     proofSizeBytes,
     status: 'pending',
     revisionCount: 0,
-    verifiedByUid: '',
-    verifiedByName: '',
-    verifiedAt: '',
-    rejectionReason: '',
-    bszNumber: '',
-    matchedMutationId: '',
     history: [
       {
         at: now,

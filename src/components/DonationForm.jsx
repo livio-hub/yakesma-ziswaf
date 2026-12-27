@@ -166,8 +166,8 @@ export default function DonationForm({
   };
 
   const addItem = () => {
-    if (form.items.length >= 10) {
-      setError('Maksimal 10 baris akad per satu transaksi.');
+    if (form.items.length >= 5) {
+      setError('Maksimal 5 baris akad per satu transaksi.');
       return;
     }
     const fallback = activeAkad.find((a) => a.name.includes('Infak Umum')) || activeAkad[0];
