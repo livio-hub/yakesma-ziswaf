@@ -195,7 +195,11 @@ export async function ensureAppSettings(userProfile) {
         isLegacyDefaultBankAccounts(data.bankAccounts) ||
         hasPlaceholderRzAccount(data.bankAccounts);
       const needsPeriodMig = !data.periodStartDate || !data.periodEndDate;
-      if (needsAkadMig || needsBankMig || needsPeriodMig) {
+      const needsProdaMig =
+        !Array.isArray(data.prodaList) ||
+        data.prodaList.length === 0 ||
+        data.prodaList.some((p) => p?.name === 'Prowil' || p?.name === 'Pangkalpinang');
+      if (needsAkadMig || needsBankMig || needsPeriodMig || needsProdaMig) {
         const migrated = mergeSettingsWithMigrations(data);
         if (userProfile?.role === 'admin') {
           const payload = {
@@ -208,7 +212,7 @@ export async function ensureAppSettings(userProfile) {
         }
         return migrated;
       }
-      return { ...DEFAULT_APP_SETTINGS, ...data };
+      return mergeSettingsWithMigrations(data);
     }
     if (userProfile?.role === 'admin') {
       const now = new Date().toISOString();

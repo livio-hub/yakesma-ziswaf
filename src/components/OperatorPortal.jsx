@@ -588,7 +588,7 @@ export default function OperatorPortal({
                       {d.bszNumber ? ` · ${d.bszNumber}` : ''} · {d.paymentMethod === 'Cash' ? 'Tunai' : 'Transfer'}
                     </div>
                     <div className="text-[11px] text-slate-500">
-                      Relawan: {d.amilName} ({d.proda}) · Verifikator: {d.verifiedByName || '-'}
+                      Relawan: {d.amilName} ({normalizeDomisiliName(d.proda)}) · Verifikator: {d.verifiedByName || '-'}
                     </div>
                   </div>
                   <div className="font-bold text-sm tabular-nums whitespace-nowrap">{rp(d.totalAmount)}</div>

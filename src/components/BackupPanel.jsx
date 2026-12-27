@@ -14,7 +14,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { BOOTSTRAP_ADMIN_EMAIL, rp, todayIso } from '../lib/constants';
+import { BOOTSTRAP_ADMIN_EMAIL, normalizeDomisiliName, rp, todayIso } from '../lib/constants';
 import { downloadCsvReport } from '../lib/csvParser';
 import {
   fetchAllDonationProofs,
@@ -368,7 +368,7 @@ export default function BackupPanel({
         d.transferTime || '',
         d.status,
         d.revisionCount || 0,
-        d.proda,
+        normalizeDomisiliName(d.proda),
         d.amilId,
         d.amilName,
         d.donorName,
@@ -399,7 +399,7 @@ export default function BackupPanel({
         d.wa,
         d.email || '',
         d.address || '',
-        d.proda,
+        normalizeDomisiliName(d.proda),
       ])
     );
     showToast('Backup CSV Donatur berhasil diunduh.');
