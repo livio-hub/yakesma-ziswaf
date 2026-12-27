@@ -102,11 +102,29 @@ export default function OperatorPortal({
     setImporting(true);
     try {
       const text = await file.text();
-      const { rows, skippedDebits, error } = parseBankCsv(text, csvBank);
+      const {
+        rows,
+        skippedDebits,
+        resolvedBank,
+        detectedAccountLabel,
+        detectedPeriod,
+        error,
+      } = parseBankCsv(text, csvBank, settings.bankAccounts || []);
       if (error) {
         setCsvNotice(`Gagal: ${error}`);
         return;
       }
+
+      const activeBank = resolvedBank || csvBank;
+      if (detectedAccountLabel && detectedAccountLabel !== csvBank) {
+        setCsvBank(detectedAccountLabel);
+      }
+      const metaTag = [
+        detectedAccountLabel ? `Rekening terdeteksi otomatis: ${detectedAccountLabel}` : `Rekening: ${activeBank}`,
+        detectedPeriod ? `Periode: ${detectedPeriod}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
 
       if (csvStorageMode === 'session') {
         const existingSet = new Set(localMutations.map((m) => m.fingerprint));
@@ -122,15 +140,15 @@ export default function OperatorPortal({
           }));
         setLocalMutations((prev) => [...fresh, ...prev]);
         setCsvNotice(
-          `Berhasil memuat ${fresh.length} baris mutasi kredit (${csvBank}) ke sesi browser (${skippedDebits} baris debit dilewati). Data tidak disimpan ke server.`
+          `Berhasil memuat ${fresh.length} baris mutasi kredit ke sesi browser (${skippedDebits} baris debit dilewati). ${metaTag}. Data tidak disimpan ke server.`
         );
-        showToast(`${fresh.length} mutasi ${csvBank} dimuat di sesi browser.`);
+        showToast(`${fresh.length} mutasi ${activeBank} dimuat di sesi browser.`);
       } else {
         const res = await importBankMutationsToDb(rows, dbMutations, profile);
         setCsvNotice(
-          `Berhasil menyimpan ${res.added} baris mutasi kredit (${csvBank}) ke database (${res.skippedDuplicates} duplikat & ${skippedDebits} debit dilewati). File CSV mentah tidak disimpan.`
+          `Berhasil menyimpan ${res.added} baris mutasi kredit ke database (${res.skippedDuplicates} duplikat & ${skippedDebits} debit dilewati). ${metaTag}. File CSV mentah tidak disimpan.`
         );
-        showToast(`${res.added} baris mutasi ${csvBank} tersimpan & siap dicocokkan.`);
+        showToast(`${res.added} baris mutasi ${activeBank} tersimpan & siap dicocokkan.`);
       }
     } catch (err) {
       setCsvNotice(`Gagal memproses CSV: ${err.message}`);
@@ -287,7 +305,7 @@ export default function OperatorPortal({
                 Impor Mutasi Rekening Koran (CSV)
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                File CSV mentah <b>tidak disimpan</b>. Hanya baris uang masuk (kredit) yang dibaca untuk mencocokkan laporan transfer.
+                Langsung unggah <b>file CSV raw unduhan dari Internet Banking BSI</b> tanpa perlu dirapikan manual — nomor rekening (7087589506 / 7231422212), periode, dan baris kredit terdeteksi otomatis. File mentah tidak disimpan.
               </p>
             </div>
             <button
