@@ -8,6 +8,7 @@ import {
   FileJson,
   FileSpreadsheet,
   HardDrive,
+  Images,
   RotateCcw,
   ShieldCheck,
   Trash2,
@@ -17,9 +18,16 @@ import { BOOTSTRAP_ADMIN_EMAIL, rp, todayIso } from '../lib/constants';
 import { downloadCsvReport } from '../lib/csvParser';
 import {
   fetchAllDonationProofs,
+  getDonationProof,
   pruneVerifiedProofsBefore,
   resetTestData,
 } from '../lib/dataService';
+import {
+  buildZipBlob,
+  dataUrlToBytes,
+  downloadBlobFile,
+  sanitizeZipFileName,
+} from '../lib/zipBuilder';
 
 function timestampSlug() {
   const d = new Date();
@@ -55,6 +63,15 @@ export default function BackupPanel({
   const [includeProofImages, setIncludeProofImages] = useState(false);
   const [exportingJson, setExportingJson] = useState(false);
   const [verifyResult, setVerifyResult] = useState(null);
+
+  // Proof JPG ZIP export state (defaults from period start up to today)
+  const [proofStartDate, setProofStartDate] = useState(() => {
+    const today = todayIso();
+    const pStart = settings?.periodStartDate || '2026-12-27';
+    return pStart <= today ? pStart : today;
+  });
+  const [proofEndDate, setProofEndDate] = useState(() => todayIso());
+  const [exportingZip, setExportingZip] = useState(false);
 
   // Archive photo cleanup state (Admin only)
   const [cutoffDate, setCutoffDate] = useState(() => todayIso());
@@ -192,6 +209,82 @@ export default function BackupPanel({
       showToast(`Gagal membuat backup JSON: ${err.message}`);
     } finally {
       setExportingJson(false);
+    }
+  };
+
+  const filteredProofDonations = useMemo(() => {
+    const from = String(proofStartDate || '');
+    const to = String(proofEndDate || '');
+    return donations.filter((d) => {
+      const hasPhoto = Boolean(d.hasProofDoc || d.proofImageData);
+      if (!hasPhoto) return false;
+      const dt = String(d.donationDate || '').slice(0, 10);
+      if (from && dt && dt < from) return false;
+      if (to && dt && dt > to) return false;
+      return true;
+    });
+  }, [donations, proofStartDate, proofEndDate]);
+
+  const handleDownloadProofsZip = async () => {
+    if (filteredProofDonations.length === 0) {
+      showToast('Tidak ada foto bukti pada rentang tanggal tersebut.');
+      return;
+    }
+    setExportingZip(true);
+    try {
+      let proofsMap = {};
+      if (isAdminScope) {
+        proofsMap = await fetchAllDonationProofs();
+      } else {
+        const toFetch = filteredProofDonations.filter((d) => !d.proofImageData && d.hasProofDoc);
+        for (let i = 0; i < toFetch.length; i += 8) {
+          const chunk = toFetch.slice(i, i + 8);
+          const results = await Promise.all(chunk.map((d) => getDonationProof(d.id).catch(() => null)));
+          results.forEach((docData, idx) => {
+            if (docData?.imageData) {
+              proofsMap[chunk[idx].id] = docData;
+            }
+          });
+        }
+      }
+
+      const usedNames = new Set();
+      const entries = [];
+      for (const d of filteredProofDonations) {
+        const dataUrl = d.proofImageData || proofsMap[d.id]?.imageData || '';
+        const decoded = dataUrlToBytes(dataUrl);
+        if (!decoded) continue;
+
+        const dt = String(d.donationDate || 'tanpa-tanggal').slice(0, 10);
+        const reg = sanitizeZipFileName(d.regNo || d.id);
+        const donor = sanitizeZipFileName(d.donorName || 'donatur').slice(0, 45);
+        let fileName = `${dt}_${reg}_${donor}.${decoded.ext}`;
+        let seq = 2;
+        while (usedNames.has(fileName.toLowerCase())) {
+          fileName = `${dt}_${reg}_${donor}_${seq}.${decoded.ext}`;
+          seq += 1;
+        }
+        usedNames.add(fileName.toLowerCase());
+        entries.push({
+          name: fileName,
+          bytes: decoded.bytes,
+          date: d.createdAt ? new Date(d.createdAt) : new Date(),
+        });
+      }
+
+      if (entries.length === 0) {
+        showToast('Foto bukti pada periode ini sudah dibersihkan dari arsip server atau kosong.');
+        return;
+      }
+
+      const zipBlob = buildZipBlob(entries);
+      const rangeSlug = `${proofStartDate || 'awal'}_sd_${proofEndDate || todayIso()}`;
+      downloadBlobFile(`bukti_transfer_panziswil_babel_${rangeSlug}.zip`, zipBlob);
+      showToast(`Berhasil mengunduh ${entries.length} foto bukti asli (.ZIP).`);
+    } catch (err) {
+      showToast(`Gagal menyiapkan ZIP foto bukti: ${err.message}`);
+    } finally {
+      setExportingZip(false);
     }
   };
 
@@ -454,6 +547,72 @@ export default function BackupPanel({
             {exportingJson
               ? 'Menyiapkan File Backup...'
               : `Unduh Backup JSON (${includeProofImages && isAdminScope ? 'Lengkap + Foto' : 'Ringkas'})`}
+          </button>
+        </div>
+
+        {/* Download Proof Images as real JPG files (.ZIP) with date range */}
+        <div className="rounded-2xl bg-sky-50/70 border border-sky-200 p-4 space-y-3">
+          <div className="flex items-start gap-2.5">
+            <Images className="w-5 h-5 text-sky-700 shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <div className="font-bold text-sm text-sky-950">Unduh Semua Foto Bukti Transfer (.ZIP — File .JPG Asli)</div>
+              <p className="text-xs text-sky-800 mt-0.5">
+                Mengunduh foto bukti transfer sebagai file <b>.jpg asli</b> yang rapi (format nama: <span className="font-mono">Tanggal_NoReg_Donatur.jpg</span>) di dalam 1 arsip <b>.zip</b> sesuai periode tanggal.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-semibold text-sky-900 mb-1">Dari Tanggal</label>
+              <input
+                type="date"
+                value={proofStartDate}
+                max={proofEndDate || todayIso()}
+                onChange={(e) => setProofStartDate(e.target.value)}
+                className="w-full rounded-xl border border-sky-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:outline-none focus:border-sky-600"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-sky-900 mb-1">Sampai Tanggal</label>
+              <input
+                type="date"
+                value={proofEndDate}
+                min={proofStartDate || undefined}
+                onChange={(e) => setProofEndDate(e.target.value)}
+                className="w-full rounded-xl border border-sky-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:outline-none focus:border-sky-600"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 text-xs text-sky-900">
+            <span>
+              Foto bukti ditemukan pada periode ini: <b>{filteredProofDonations.length} file</b>
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                const today = todayIso();
+                const pStart = settings?.periodStartDate || '2026-12-27';
+                setProofStartDate(pStart <= today ? pStart : today);
+                setProofEndDate(today);
+              }}
+              className="text-[11px] font-semibold text-sky-700 hover:underline"
+            >
+              Reset s/d Hari Ini
+            </button>
+          </div>
+
+          <button
+            type="button"
+            disabled={exportingZip || filteredProofDonations.length === 0}
+            onClick={handleDownloadProofsZip}
+            className="w-full py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition disabled:opacity-50"
+          >
+            <Download className="w-4 h-4" />
+            {exportingZip
+              ? 'Mengemas Foto ke .ZIP...'
+              : `Unduh ${filteredProofDonations.length} Foto Bukti (.ZIP)`}
           </button>
         </div>
 
