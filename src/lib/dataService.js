@@ -433,9 +433,15 @@ export async function createDonationReport(payload, actor, settings) {
     updatedAt: now,
   };
 
+  let created;
   try {
-    const created = await addDoc(collection(db, 'donations'), docData);
-    if (hasProof) {
+    created = await addDoc(collection(db, 'donations'), docData);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, 'donations');
+  }
+
+  if (hasProof) {
+    try {
       await setDoc(doc(db, 'donation_proofs', created.id), {
         donationId: created.id,
         amilUid: actor.uid,
@@ -446,20 +452,21 @@ export async function createDonationReport(payload, actor, settings) {
         createdAt: now,
         updatedAt: now,
       });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `donation_proofs/${created.id}`);
     }
-    await upsertDonorProfile(payload.donor, actor);
-    await writeAuditLog({
-      action: 'SUBMIT_DONATION',
-      entityType: 'donation',
-      entityId: created.id,
-      regNo,
-      actor,
-      summary: `Input ${payload.paymentMethod} ${regNo} · ${docData.donorName} (Rp ${totalAmount.toLocaleString('id-ID')})`,
-    });
-    return { id: created.id, ...docData };
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, 'donations');
   }
+
+  await upsertDonorProfile(payload.donor, actor);
+  await writeAuditLog({
+    action: 'SUBMIT_DONATION',
+    entityType: 'donation',
+    entityId: created.id,
+    regNo,
+    actor,
+    summary: `Input ${payload.paymentMethod} ${regNo} · ${docData.donorName} (Rp ${totalAmount.toLocaleString('id-ID')})`,
+  });
+  return { id: created.id, ...docData };
 }
 
 export async function reviseDonationReport(existing, payload, actor) {

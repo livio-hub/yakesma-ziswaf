@@ -105,25 +105,37 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
 
-    function isAdmin() {
-      return isBootstrapAdmin()
-        || (isVerifiedEmail()
-          && userDocExists()
-          && currentUserData().get('active', false) == true
-          && currentUserData().get('role', '') == 'admin');
+    function isAdminDoc(u) {
+      return isVerifiedEmail()
+        && u.get('active', false) == true
+        && u.get('role', '') == 'admin';
     }
 
-    function isActiveUser() {
-      return isAdmin() || (userDocExists() && currentUserData().get('active', false) == true);
+    function isVerifiedUserDoc(u) {
+      return u.get('active', false) == true
+        && (isAdminDoc(u) || u.get('idStatus', 'verified') == 'verified');
+    }
+
+    function isOperatorDoc(u) {
+      return isAdminDoc(u)
+        || (u.get('active', false) == true
+          && u.get('idStatus', 'verified') == 'verified'
+          && u.get('role', '') == 'keuangan');
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (isVerifiedEmail() && userDocExists() && isAdminDoc(currentUserData()));
     }
 
     function isVerifiedUser() {
-      return isAdmin()
-        || (isActiveUser() && currentUserData().get('idStatus', 'verified') == 'verified');
+      return isBootstrapAdmin()
+        || (userDocExists() && isVerifiedUserDoc(currentUserData()));
     }
 
     function isOperator() {
-      return isAdmin() || (isVerifiedUser() && currentUserData().get('role', '') == 'keuangan');
+      return isBootstrapAdmin()
+        || (userDocExists() && isOperatorDoc(currentUserData()));
     }
 
     function currentUserProda() {
@@ -525,16 +537,147 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    function canCreateDonationWithUser(u) {
+      return isVerifiedUserDoc(u)
+        && request.resource.data.amilUid == request.auth.uid
+        && request.resource.data.amilId == u.get('amilId', '')
+        && request.resource.data.amilName == u.get('name', '')
+        && request.resource.data.proda == u.get('proda', '')
+        && request.resource.data.status == 'pending'
+        && request.resource.data.revisionCount == 0
+        && request.resource.data.get('verifiedByUid', '') == ''
+        && request.resource.data.get('verifiedByName', '') == ''
+        && request.resource.data.get('verifiedAt', '') == ''
+        && request.resource.data.get('rejectionReason', '') == ''
+        && request.resource.data.get('bszNumber', '') == ''
+        && request.resource.data.get('matchedMutationId', '') == ''
+        && request.resource.data.history.size() == 1
+        && isValidHistoryEntry(request.resource.data.history[0])
+        && request.resource.data.history[0].actor == u.get('name', '');
+    }
+
+    function canUpdateDonationWithUser(u) {
+      return request.resource.data.history[resource.data.history.size()].actor == u.get('name', '')
+        && (((isBootstrapAdmin() || isOperatorDoc(u))
+            && resource.data.status == 'pending'
+            && request.resource.data.get('verifiedByUid', '') == request.auth.uid
+            && request.resource.data.get('verifiedByName', '') == u.get('name', '')
+            && isStringBetween(request.resource.data.get('verifiedAt', ''), 1, 40)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status', 'verifiedByUid', 'verifiedByName', 'verifiedAt',
+              'rejectionReason', 'bszNumber', 'matchedMutationId', 'history', 'updatedAt'
+            ])
+            && ((request.resource.data.status == 'verified'
+                && request.resource.data.get('bszNumber', '').size() > 0
+                && request.resource.data.get('rejectionReason', '') == ''
+                && (request.resource.data.get('matchedMutationId', '') == ''
+                  || (exists(/databases/$(database)/documents/bank_mutations/$(request.resource.data.get('matchedMutationId', '')))
+                    && get(/databases/$(database)/documents/bank_mutations/$(request.resource.data.get('matchedMutationId', ''))).data.get('matchedDonationId', '') == '')))
+              || (request.resource.data.status == 'rejected'
+                && request.resource.data.get('rejectionReason', '').size() > 0
+                && request.resource.data.get('bszNumber', '') == ''
+                && request.resource.data.get('matchedMutationId', '') == '')))
+          || ((isBootstrapAdmin() || isVerifiedUserDoc(u))
+            && (resource.data.amilUid == request.auth.uid || isBootstrapAdmin() || isAdminDoc(u))
+            && resource.data.status == 'rejected'
+            && request.resource.data.status == 'pending'
+            && request.resource.data.revisionCount == resource.data.revisionCount + 1
+            && request.resource.data.get('verifiedByUid', '') == ''
+            && request.resource.data.get('verifiedByName', '') == ''
+            && request.resource.data.get('verifiedAt', '') == ''
+            && request.resource.data.get('rejectionReason', '') == ''
+            && request.resource.data.get('bszNumber', '') == ''
+            && request.resource.data.get('matchedMutationId', '') == ''));
+    }
+
+    function canCreateProofWithDocs(u, parent, donationId) {
+      return (isBootstrapAdmin() || isVerifiedUserDoc(u))
+        && (parent.amilUid == request.auth.uid || isBootstrapAdmin() || isAdminDoc(u))
+        && request.resource.data.amilUid == parent.amilUid
+        && ((parent.status == 'pending'
+            && parent.revisionCount == 0
+            && request.resource.data.donorEmail == parent.get('donorEmail', ''))
+          || (parent.status == 'rejected'
+            && getAfter(/databases/$(database)/documents/donations/$(donationId)).data.status == 'pending'
+            && request.resource.data.donorEmail == getAfter(/databases/$(database)/documents/donations/$(donationId)).data.get('donorEmail', '')));
+    }
+
+    function canCreateAuditDonationRef(d, isRevision) {
+      return d.amilUid == request.auth.uid
+        && d.regNo == request.resource.data.get('regNo', '')
+        && (!isRevision || d.revisionCount >= 1);
+    }
+
+    function canCreateAuditVerifyRef(d, expectedStatus) {
+      return d.status == expectedStatus
+        && d.get('verifiedByUid', '') == request.auth.uid
+        && d.regNo == request.resource.data.get('regNo', '');
+    }
+
+    function canCreateAuditLogWithUser(u) {
+      return (isBootstrapAdmin() || isVerifiedUserDoc(u))
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.actorName == u.get('name', '')
+        && ((isBootstrapAdmin()
+            && request.resource.data.actorRole == 'admin'
+            && request.resource.data.action == 'RESET_TEST_DATA'
+            && request.resource.data.entityType == 'app_settings'
+            && request.resource.data.entityId == 'reset_test_data')
+          || ((isBootstrapAdmin() || isAdminDoc(u))
+            && request.resource.data.actorRole == 'admin'
+            && request.resource.data.action in [
+              'SUBMIT_DONATION', 'REVISE_DONATION', 'VERIFY_DONATION',
+              'REJECT_DONATION', 'IMPORT_CSV', 'UPDATE_SETTINGS',
+              'UPDATE_USER', 'UPSERT_INVITE', 'DELETE_INVITE', 'PRUNE_PROOFS',
+              'SEED_RELAWAN_ROSTER', 'IMPORT_RELAWAN_ROSTER', 'UPSERT_RELAWAN_ROSTER',
+              'DELETE_RELAWAN_ROSTER', 'APPROVE_RELAWAN_ID', 'REJECT_RELAWAN_ID'
+            ])
+          || (!isBootstrapAdmin()
+            && !isAdminDoc(u)
+            && u.get('role', '') == 'keuangan'
+            && request.resource.data.actorRole == 'keuangan'
+            && ((request.resource.data.action == 'SUBMIT_DONATION'
+                && request.resource.data.entityType == 'donation'
+                && exists(/databases/$(database)/documents/donations/$(request.resource.data.entityId))
+                && canCreateAuditDonationRef(get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data, false))
+              || (request.resource.data.action == 'REVISE_DONATION'
+                && request.resource.data.entityType == 'donation'
+                && exists(/databases/$(database)/documents/donations/$(request.resource.data.entityId))
+                && canCreateAuditDonationRef(get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data, true))
+              || (request.resource.data.action == 'VERIFY_DONATION'
+                && request.resource.data.entityType == 'donation'
+                && exists(/databases/$(database)/documents/donations/$(request.resource.data.entityId))
+                && canCreateAuditVerifyRef(get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data, 'verified'))
+              || (request.resource.data.action == 'REJECT_DONATION'
+                && request.resource.data.entityType == 'donation'
+                && exists(/databases/$(database)/documents/donations/$(request.resource.data.entityId))
+                && canCreateAuditVerifyRef(get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data, 'rejected'))
+              || (request.resource.data.action == 'IMPORT_CSV'
+                && request.resource.data.entityType == 'bank_mutations')))
+          || (!isBootstrapAdmin()
+            && !isAdminDoc(u)
+            && u.get('role', '') == 'relawan'
+            && request.resource.data.actorRole == 'relawan'
+            && ((request.resource.data.action == 'SUBMIT_DONATION'
+                && request.resource.data.entityType == 'donation'
+                && exists(/databases/$(database)/documents/donations/$(request.resource.data.entityId))
+                && canCreateAuditDonationRef(get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data, false))
+              || (request.resource.data.action == 'REVISE_DONATION'
+                && request.resource.data.entityType == 'donation'
+                && exists(/databases/$(database)/documents/donations/$(request.resource.data.entityId))
+                && canCreateAuditDonationRef(get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data, true)))));
+    }
+
     match /donors/{donorId} {
       allow get: if isOperator()
         || (isVerifiedUser()
           && ((resource == null && hasOwnUidPrefix(donorId))
             || (resource != null && resource.data.ownerUid == request.auth.uid)));
       allow list: if isOperator() || (isVerifiedUser() && resource.data.ownerUid == request.auth.uid);
-      allow create: if isVerifiedUser()
-        && userDocExists()
+      allow create: if userDocExists()
         && isValidDonor(request.resource.data)
         && request.resource.data.ownerUid == request.auth.uid
+        && (isBootstrapAdmin() || isVerifiedUserDoc(currentUserData()))
         && request.resource.data.proda == currentUserProda()
         && (isAdmin() || hasOwnUidPrefix(donorId));
       allow update: if isVerifiedUser()
@@ -551,61 +694,16 @@ service cloud.firestore {
       allow list: if isOperator()
         || (isVerifiedUser() && resource.data.amilUid == request.auth.uid)
         || (isVerifiedEmail() && resource.data.donorEmail == request.auth.token.email.lower());
-      allow create: if isVerifiedUser()
-        && userDocExists()
+      allow create: if userDocExists()
         && isValidDonation(request.resource.data)
-        && request.resource.data.amilUid == request.auth.uid
-        && request.resource.data.amilId == currentUserData().get('amilId', '')
-        && request.resource.data.amilName == currentUserData().get('name', '')
-        && request.resource.data.proda == currentUserProda()
-        && request.resource.data.status == 'pending'
-        && request.resource.data.revisionCount == 0
-        && request.resource.data.get('verifiedByUid', '') == ''
-        && request.resource.data.get('verifiedByName', '') == ''
-        && request.resource.data.get('verifiedAt', '') == ''
-        && request.resource.data.get('rejectionReason', '') == ''
-        && request.resource.data.get('bszNumber', '') == ''
-        && request.resource.data.get('matchedMutationId', '') == ''
-        && request.resource.data.history.size() == 1
-        && isValidHistoryEntry(request.resource.data.history[0])
-        && request.resource.data.history[0].actor == currentUserData().get('name', '');
+        && canCreateDonationWithUser(currentUserData());
       allow update: if userDocExists()
         && isValidDonation(request.resource.data)
         && areImmutableFieldsUnchanged(['regNo', 'amilUid', 'amilId', 'amilName', 'proda', 'createdAt'])
         && request.resource.data.history.size() == resource.data.history.size() + 1
         && request.resource.data.history[0:resource.data.history.size()] == resource.data.history
         && isValidHistoryEntry(request.resource.data.history[resource.data.history.size()])
-        && request.resource.data.history[resource.data.history.size()].actor == currentUserData().get('name', '')
-        && ((isOperator()
-            && resource.data.status == 'pending'
-            && request.resource.data.get('verifiedByUid', '') == request.auth.uid
-            && request.resource.data.get('verifiedByName', '') == currentUserData().get('name', '')
-            && isStringBetween(request.resource.data.get('verifiedAt', ''), 1, 40)
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'status', 'verifiedByUid', 'verifiedByName', 'verifiedAt',
-              'rejectionReason', 'bszNumber', 'matchedMutationId', 'history', 'updatedAt'
-            ])
-            && ((request.resource.data.status == 'verified'
-                && request.resource.data.get('bszNumber', '').size() > 0
-                && request.resource.data.get('rejectionReason', '') == ''
-                && (request.resource.data.get('matchedMutationId', '') == ''
-                  || (exists(/databases/$(database)/documents/bank_mutations/$(request.resource.data.get('matchedMutationId', '')))
-                    && get(/databases/$(database)/documents/bank_mutations/$(request.resource.data.get('matchedMutationId', ''))).data.get('matchedDonationId', '') == '')))
-              || (request.resource.data.status == 'rejected'
-                && request.resource.data.get('rejectionReason', '').size() > 0
-                && request.resource.data.get('bszNumber', '') == ''
-                && request.resource.data.get('matchedMutationId', '') == '')))
-          || (isVerifiedUser()
-            && (resource.data.amilUid == request.auth.uid || isAdmin())
-            && resource.data.status == 'rejected'
-            && request.resource.data.status == 'pending'
-            && request.resource.data.revisionCount == resource.data.revisionCount + 1
-            && request.resource.data.get('verifiedByUid', '') == ''
-            && request.resource.data.get('verifiedByName', '') == ''
-            && request.resource.data.get('verifiedAt', '') == ''
-            && request.resource.data.get('rejectionReason', '') == ''
-            && request.resource.data.get('bszNumber', '') == ''
-            && request.resource.data.get('matchedMutationId', '') == ''));
+        && canUpdateDonationWithUser(currentUserData());
       allow delete: if isBootstrapAdmin();
     }
 
@@ -615,26 +713,19 @@ service cloud.firestore {
           && ((isVerifiedUser() && parentDonationData(donationId).amilUid == request.auth.uid)
             || (isVerifiedEmail() && parentDonationData(donationId).get('donorEmail', '') == request.auth.token.email.lower())));
       allow list: if isAdmin();
-      allow create: if isVerifiedUser()
-        && userDocExists()
+      allow create: if userDocExists()
         && isValidDonationProof(request.resource.data, donationId)
         && parentDonationExists(donationId)
-        && (parentDonationData(donationId).amilUid == request.auth.uid || isAdmin())
-        && request.resource.data.amilUid == parentDonationData(donationId).amilUid
-        && ((parentDonationData(donationId).status == 'pending'
-            && parentDonationData(donationId).revisionCount == 0
-            && request.resource.data.donorEmail == parentDonationData(donationId).donorEmail)
-          || (parentDonationData(donationId).status == 'rejected'
-            && getAfter(/databases/$(database)/documents/donations/$(donationId)).data.status == 'pending'
-            && request.resource.data.donorEmail == getAfter(/databases/$(database)/documents/donations/$(donationId)).data.donorEmail));
-      allow update: if isVerifiedUser()
+        && canCreateProofWithDocs(currentUserData(), parentDonationData(donationId), donationId);
+      allow update: if userDocExists()
         && isValidDonationProof(request.resource.data, donationId)
         && areImmutableFieldsUnchanged(['donationId', 'amilUid', 'createdAt'])
+        && (isBootstrapAdmin() || isVerifiedUserDoc(currentUserData()))
+        && (resource.data.amilUid == request.auth.uid || isAdmin())
         && parentDonationExists(donationId)
         && parentDonationData(donationId).status == 'rejected'
         && getAfter(/databases/$(database)/documents/donations/$(donationId)).data.status == 'pending'
-        && (resource.data.amilUid == request.auth.uid || isAdmin())
-        && request.resource.data.donorEmail == getAfter(/databases/$(database)/documents/donations/$(donationId)).data.donorEmail;
+        && request.resource.data.donorEmail == getAfter(/databases/$(database)/documents/donations/$(donationId)).data.get('donorEmail', '');
       allow delete: if isBootstrapAdmin()
         || (isAdmin()
           && parentDonationExists(donationId)
@@ -669,67 +760,9 @@ service cloud.firestore {
 
     match /audit_logs/{logId} {
       allow get, list: if isAdmin();
-      allow create: if isVerifiedUser()
-        && userDocExists()
+      allow create: if userDocExists()
         && isValidAuditLog(request.resource.data)
-        && request.resource.data.actorUid == request.auth.uid
-        && request.resource.data.actorName == currentUserData().get('name', '')
-        && ((isBootstrapAdmin()
-            && request.resource.data.actorRole == 'admin'
-            && request.resource.data.action == 'RESET_TEST_DATA'
-            && request.resource.data.entityType == 'app_settings'
-            && request.resource.data.entityId == 'reset_test_data')
-          || (isAdmin()
-            && request.resource.data.actorRole == 'admin'
-            && request.resource.data.action in [
-              'SUBMIT_DONATION', 'REVISE_DONATION', 'VERIFY_DONATION',
-              'REJECT_DONATION', 'IMPORT_CSV', 'UPDATE_SETTINGS',
-              'UPDATE_USER', 'UPSERT_INVITE', 'DELETE_INVITE', 'PRUNE_PROOFS',
-              'SEED_RELAWAN_ROSTER', 'IMPORT_RELAWAN_ROSTER', 'UPSERT_RELAWAN_ROSTER',
-              'DELETE_RELAWAN_ROSTER', 'APPROVE_RELAWAN_ID', 'REJECT_RELAWAN_ID'
-            ])
-          || (!isAdmin()
-            && currentUserData().get('role', '') == 'keuangan'
-            && request.resource.data.actorRole == 'keuangan'
-            && ((request.resource.data.action == 'SUBMIT_DONATION'
-                && request.resource.data.entityType == 'donation'
-                && exists(/databases/$(database)/documents/donations/$(request.resource.data.entityId))
-                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.amilUid == request.auth.uid
-                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.regNo == request.resource.data.get('regNo', ''))
-              || (request.resource.data.action == 'REVISE_DONATION'
-                && request.resource.data.entityType == 'donation'
-                && exists(/databases/$(database)/documents/donations/$(request.resource.data.entityId))
-                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.amilUid == request.auth.uid
-                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.revisionCount >= 1
-                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.regNo == request.resource.data.get('regNo', ''))
-              || (request.resource.data.action == 'VERIFY_DONATION'
-                && request.resource.data.entityType == 'donation'
-                && exists(/databases/$(database)/documents/donations/$(request.resource.data.entityId))
-                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.status == 'verified'
-                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.get('verifiedByUid', '') == request.auth.uid
-                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.regNo == request.resource.data.get('regNo', ''))
-              || (request.resource.data.action == 'REJECT_DONATION'
-                && request.resource.data.entityType == 'donation'
-                && exists(/databases/$(database)/documents/donations/$(request.resource.data.entityId))
-                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.status == 'rejected'
-                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.get('verifiedByUid', '') == request.auth.uid
-                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.regNo == request.resource.data.get('regNo', ''))
-              || (request.resource.data.action == 'IMPORT_CSV'
-                && request.resource.data.entityType == 'bank_mutations')))
-          || (!isAdmin()
-            && currentUserData().get('role', '') == 'relawan'
-            && request.resource.data.actorRole == 'relawan'
-            && ((request.resource.data.action == 'SUBMIT_DONATION'
-                && request.resource.data.entityType == 'donation'
-                && exists(/databases/$(database)/documents/donations/$(request.resource.data.entityId))
-                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.amilUid == request.auth.uid
-                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.regNo == request.resource.data.get('regNo', ''))
-              || (request.resource.data.action == 'REVISE_DONATION'
-                && request.resource.data.entityType == 'donation'
-                && exists(/databases/$(database)/documents/donations/$(request.resource.data.entityId))
-                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.amilUid == request.auth.uid
-                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.revisionCount >= 1
-                && get(/databases/$(database)/documents/donations/$(request.resource.data.entityId)).data.regNo == request.resource.data.get('regNo', '')))));
+        && canCreateAuditLogWithUser(currentUserData());
       allow update, delete: if false;
     }
 
