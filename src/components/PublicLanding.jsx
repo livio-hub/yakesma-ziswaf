@@ -3,9 +3,11 @@ import {
   Calculator,
   Check,
   Copy,
+  Download,
   ExternalLink,
   HeartHandshake,
   LogIn,
+  PlayCircle,
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
@@ -89,6 +91,13 @@ export default function PublicLanding({ settings, onSignIn, authState }) {
               <LogIn className="w-4 h-4" />
               Masuk dengan Google (Relawan / Operator / Donatur)
             </button>
+            <a
+              href="#video-tutorial"
+              className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/40 text-amber-100 font-semibold text-sm transition"
+            >
+              <PlayCircle className="w-4 h-4 text-amber-300" />
+              Tonton Video Tutorial Relawan
+            </a>
             {(embedded || authState.needsStandalone) && (
               <a
                 href={standaloneUrl}
@@ -309,6 +318,65 @@ export default function PublicLanding({ settings, onSignIn, authState }) {
             </section>
           </div>
         </div>
+
+        {/* Dedicated Video Tutorial Section (before login) */}
+        <section
+          id="video-tutorial"
+          className="bg-white border border-emerald-200 rounded-3xl p-5 sm:p-6 shadow-xs scroll-mt-20"
+        >
+          <div className="grid md:grid-cols-12 gap-5 items-center">
+            <div className="md:col-span-5 flex justify-center">
+              <div className="w-full max-w-[270px] rounded-2xl overflow-hidden bg-slate-950 border-2 border-slate-200 shadow-md">
+                <video
+                  src="/tutorial-relawan.mp4"
+                  controls
+                  playsInline
+                  preload="metadata"
+                  className="w-full aspect-[9/16] max-h-[460px] object-contain bg-slate-950"
+                >
+                  Browser Anda tidak mendukung pemutar video HTML5.
+                </video>
+              </div>
+            </div>
+
+            <div className="md:col-span-7 space-y-3.5">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
+                <PlayCircle className="w-3.5 h-3.5" />
+                Panduan Singkat Relawan Zakat (2 Menit 23 Detik)
+              </div>
+              <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900">
+                Video Tutorial Penggunaan Aplikasi untuk Relawan
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                Tonton panduan suara Bahasa Indonesia ini sebelum mulai praktik agar paham alur aktivasi ID, pemilihan rekening sesuai klaster, input laporan donasi, hingga unduh BSZ PDF dan kirim ke WA donatur.
+              </p>
+              <ul className="space-y-1.5 text-xs sm:text-sm text-slate-700">
+                <li>• <b>Login Google &amp; Aktivasi ID Relawan</b> (Klaster Umum + Asal Domisili / Salimah PW-PD)</li>
+                <li>• <b>4 Langkah Input Laporan Donasi</b> (Transfer BSI atau Setoran Tunai)</li>
+                <li>• <b>Pantau Status</b> (PENDING, SAH, Revisi) &amp; <b>Kirim BSZ ke WA Donatur</b></li>
+              </ul>
+              <div className="pt-1 flex flex-wrap items-center gap-2.5">
+                <a
+                  href="/tutorial-relawan.mp4"
+                  download="Tutorial_Relawan_Panziswil_Babel_HP.mp4"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold shadow-xs transition"
+                >
+                  <Download className="w-4 h-4" />
+                  Unduh Video (.MP4) untuk Grup WA
+                </a>
+                <button
+                  type="button"
+                  onClick={onSignIn}
+                  disabled={authState.loading}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs sm:text-sm font-semibold transition"
+                >
+                  <LogIn className="w-4 h-4" />
+                  Langsung Masuk &amp; Praktik
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
       </main>
     </div>
   );

@@ -10,6 +10,7 @@ import {
   Home,
   LogOut,
   Menu,
+  PlayCircle,
   PlusCircle,
   Settings,
   Target,
@@ -40,6 +41,7 @@ import RelawanPortal from './components/RelawanPortal';
 import OperatorPortal from './components/OperatorPortal';
 import AdminPortal from './components/AdminPortal';
 import DonationDetailSheet from './components/DonationDetailSheet';
+import VideoTutorialModal from './components/VideoTutorialModal';
 
 const WORKSPACE_TABS = {
   relawan: [
@@ -83,6 +85,7 @@ export default function App() {
   const [activeWorkspace, setActiveWorkspace] = useState('relawan');
   const [activeTab, setActiveTab] = useState('beranda');
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [videoOpen, setVideoOpen] = useState(false);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [initialPay, setInitialPay] = useState('Transfer');
   const [editDonation, setEditDonation] = useState(null);
@@ -469,6 +472,16 @@ export default function App() {
           </span>
         </div>
         <button
+          type="button"
+          onClick={() => {
+            setMobileDrawerOpen(false);
+            setVideoOpen(true);
+          }}
+          className="w-full py-2 px-3 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-800 inline-flex items-center justify-center gap-1.5 transition"
+        >
+          <PlayCircle className="w-3.5 h-3.5" /> Video Tutorial Relawan
+        </button>
+        <button
           onClick={() => {
             setMobileDrawerOpen(false);
             handleLogout();
@@ -728,6 +741,8 @@ export default function App() {
           showToast={showToast}
         />
       )}
+
+      <VideoTutorialModal open={videoOpen} onClose={() => setVideoOpen(false)} />
 
       {/* Toast */}
       {toastMsg && (
