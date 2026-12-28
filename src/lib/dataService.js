@@ -688,15 +688,21 @@ export async function saveAppSettings(nextSettings, actor) {
 
 export async function updateUserByAdmin(targetUser, updates, actor) {
   const now = new Date().toISOString();
+  const cleanName = String(updates.name || '').trim().slice(0, 120);
+  if (!cleanName) throw new Error('Nama pengguna tidak boleh kosong.');
+  const cleanAmilId =
+    normalizeRelawanId(updates.amilId).slice(0, 40) || String(updates.amilId || '').trim().slice(0, 40);
+  if (!cleanAmilId) throw new Error('ID Relawan tidak boleh kosong.');
   const cluster = updates.cluster === 'Salimah' ? 'Salimah' : 'Umum';
   const salimahPd = normalizeSalimahPd(cluster, updates.salimahPd);
+  const cleanProda = normalizeDomisiliName(updates.proda || targetUser.proda || 'Kota Pangkal Pinang').slice(0, 60);
   const payload = {
-    name: updates.name.trim().slice(0, 120),
+    name: cleanName,
     role: updates.role,
-    proda: updates.proda,
+    proda: cleanProda,
     cluster,
     salimahPd,
-    amilId: normalizeRelawanId(updates.amilId).slice(0, 40) || updates.amilId.trim().slice(0, 40),
+    amilId: cleanAmilId,
     active: Boolean(updates.active),
     idStatus: 'verified',
     requestedAmilId: '',
@@ -1006,7 +1012,8 @@ export async function upsertRelawanRosterItem(input, existingRoster, existingUse
 
   const emailLower = String(input.email || '').trim().toLowerCase().slice(0, 180);
   const label = String(input.label || '').trim().slice(0, 120);
-  const proda = String(input.proda || '').trim().slice(0, 60);
+  const rawProda = String(input.proda || '').trim();
+  const proda = rawProda ? normalizeDomisiliName(rawProda).slice(0, 60) : '';
   const role = input.role || 'relawan';
   const cluster = input.cluster === 'Salimah' ? 'Salimah' : 'Umum';
   const salimahPd = normalizeSalimahPd(cluster, input.salimahPd);
@@ -1038,7 +1045,7 @@ export async function upsertRelawanRosterItem(input, existingRoster, existingUse
         email: emailLower,
         name: label || emailLower.split('@')[0],
         role,
-        proda: proda || 'Pangkalpinang',
+        proda: proda || 'Kota Pangkal Pinang',
         amilId: relawanId,
         cluster,
         salimahPd,
@@ -1100,6 +1107,16 @@ export async function toggleRelawanRosterCluster(item, actor) {
         salimahPd: nextSalimahPd,
         updatedAt: now,
       });
+    } else if (item.status === 'linked' && item.linkedEmail) {
+      const inviteRef = doc(db, 'staff_invites', String(item.linkedEmail).toLowerCase());
+      const inviteSnap = await getDoc(inviteRef);
+      if (inviteSnap.exists()) {
+        batch.update(inviteRef, {
+          cluster: nextCluster,
+          salimahPd: nextSalimahPd,
+          updatedAt: now,
+        });
+      }
     }
     await batch.commit();
     await writeAuditLog({
@@ -1131,6 +1148,16 @@ export async function updateRelawanRosterSalimahPd(item, nextPd, actor) {
         salimahPd: cleanPd,
         updatedAt: now,
       });
+    } else if (item.status === 'linked' && item.linkedEmail) {
+      const inviteRef = doc(db, 'staff_invites', String(item.linkedEmail).toLowerCase());
+      const inviteSnap = await getDoc(inviteRef);
+      if (inviteSnap.exists()) {
+        batch.update(inviteRef, {
+          cluster: 'Salimah',
+          salimahPd: cleanPd,
+          updatedAt: now,
+        });
+      }
     }
     await batch.commit();
     await writeAuditLog({
@@ -1222,7 +1249,9 @@ export async function approveRelawanIdRequest(
     throw new Error('ID Relawan wajib 2-40 karakter huruf/angka (contoh: AAS01 atau MIL01).');
   }
   const finalProda = normalizeDomisiliName(proda || targetUser.requestedProda || targetUser.proda || 'Kota Pangkal Pinang').slice(0, 60);
-  const finalName = String(name || targetUser.name || '').trim().slice(0, 120);
+  const finalName = String(
+    name || targetUser.name || String(targetUser.email || '').split('@')[0] || finalId
+  ).trim().slice(0, 120);
   const finalRole = role || targetUser.role || 'relawan';
   const existingRosterDoc = (existingRoster || []).find((r) => r.relawanId === finalId);
   const finalCluster =

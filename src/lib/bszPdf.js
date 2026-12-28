@@ -129,9 +129,10 @@ export function downloadBszPdf(donation) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(100, 116, 139);
-    doc.text(doc.splitTextToSize(sub, pageW - 60), 14, y);
+    const wrappedSub = doc.splitTextToSize(sub, pageW - 60);
+    doc.text(wrappedSub, 14, y);
     doc.setTextColor(15, 23, 42);
-    y += 5;
+    y += Math.max(5, wrappedSub.length * 3.5 + 1.5);
     doc.setDrawColor(226, 232, 240);
     doc.line(12, y - 2, pageW - 12, y - 2);
     y += 1.5;

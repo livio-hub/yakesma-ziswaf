@@ -42,12 +42,16 @@ export function dataUrlToBytes(dataUrl) {
   else if (mime.includes('webp')) ext = 'webp';
   else if (mime.includes('pdf')) ext = 'pdf';
 
-  const binary = atob(b64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
+  try {
+    const binary = atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return { bytes, ext, mime };
+  } catch {
+    return null;
   }
-  return { bytes, ext, mime };
 }
 
 export function sanitizeZipFileName(name) {

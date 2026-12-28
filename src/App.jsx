@@ -724,7 +724,11 @@ export default function App() {
       {/* Donation Detail Modal / Sheet */}
       {selectedDetail && (
         <DonationDetailSheet
-          donation={donations.find((d) => d.id === selectedDetail.donation.id) || selectedDetail.donation}
+          donation={
+            donations.find((d) => d.id === selectedDetail.donation.id) ||
+            personalDonorDonations.find((d) => d.id === selectedDetail.donation.id) ||
+            selectedDetail.donation
+          }
           profile={profile}
           canVerify={
             activeWorkspace === 'keuangan' &&

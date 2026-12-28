@@ -217,8 +217,14 @@ export default function DonationForm({
     }
     if (form.step === 2) {
       if (form.items.length === 0) return setError('Minimal harus ada 1 rincian akad.');
+      if (form.items.length > 5) {
+        return setError('Maksimal 5 baris akad per transaksi. Hapus kelebihan baris terlebih dahulu.');
+      }
       if (form.items.some((it) => !(Number(it.amount) > 0))) {
         return setError('Nominal setiap baris akad wajib diisi lebih dari Rp 0.');
+      }
+      if (totalAmount > 100000000000) {
+        return setError('Total nominal melebihi batas maksimum sistem (Rp 100 miliar).');
       }
     }
     if (form.step === 3) {

@@ -12,6 +12,7 @@ import {
   STATUS_META,
   evaluateTarget,
   fmtDate,
+  formatSalimahPdLabel,
   normalizeDomisiliName,
   rp,
 } from '../lib/constants';
@@ -43,6 +44,11 @@ export default function RelawanPortal({
   const [profName, setProfName] = useState(profile.name || '');
   const [profPhone, setProfPhone] = useState(profile.phone || '');
   const [savingProf, setSavingProf] = useState(false);
+
+  useEffect(() => {
+    setProfName(profile.name || '');
+    setProfPhone(profile.phone || '');
+  }, [profile.name, profile.phone]);
 
   const verifiedList = useMemo(() => myDonations.filter((d) => d.status === 'verified'), [myDonations]);
   const pendingList = useMemo(() => myDonations.filter((d) => d.status === 'pending'), [myDonations]);
@@ -240,6 +246,7 @@ export default function RelawanPortal({
   if (activeTab === 'input') {
     return (
       <DonationForm
+        key={`${editDonation?.id || 'new'}-${initialPay}`}
         profile={profile}
         settings={settings}
         donors={donors}
@@ -375,7 +382,7 @@ export default function RelawanPortal({
             <div className="flex justify-between">
               <span className="text-slate-500">Klaster Salimah</span>
               <span className="font-semibold text-fuchsia-700">
-                {profile.salimahPd || 'Salimah Bangka Belitung'}
+                {formatSalimahPdLabel(profile.salimahPd) || 'Salimah Bangka Belitung'}
               </span>
             </div>
           )}

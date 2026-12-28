@@ -36,7 +36,9 @@ export default function OperatorPortal({
   const [prodaFilter, setProdaFilter] = useState('Semua');
   const [payFilter, setPayFilter] = useState('Semua');
   const [histFilter, setHistFilter] = useState('Semua');
-  const [search, setSearch] = useState('');
+  const [pendingSearch, setPendingSearch] = useState('');
+  const [mutasiSearch, setMutasiSearch] = useState('');
+  const [historySearch, setHistorySearch] = useState('');
   const [pendingPage, setPendingPage] = useState(1);
   const [historyPage, setHistoryPage] = useState(1);
 
@@ -71,21 +73,21 @@ export default function OperatorPortal({
   }, [pendingDonations, allMutations]);
 
   const filteredPending = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = pendingSearch.trim().toLowerCase();
     return pendingDonations.filter((d) => {
       if (prodaFilter !== 'Semua' && normalizeDomisiliName(d.proda) !== prodaFilter) return false;
       if (payFilter === 'Transfer' && d.paymentMethod !== 'Transfer') return false;
       if (payFilter === 'Tunai' && d.paymentMethod !== 'Cash') return false;
       if (q) {
-        const hay = `${d.regNo} ${d.donorName} ${d.amilName} ${d.proda} ${d.donorWa}`.toLowerCase();
+        const hay = `${d.regNo} ${d.donorName} ${d.amilName} ${normalizeDomisiliName(d.proda)} ${d.donorWa}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [pendingDonations, prodaFilter, payFilter, search]);
+  }, [pendingDonations, prodaFilter, payFilter, pendingSearch]);
 
   const filteredHistory = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = historySearch.trim().toLowerCase();
     return donations
       .filter((d) => d.status !== 'pending')
       .filter((d) => {
@@ -97,15 +99,15 @@ export default function OperatorPortal({
         }
         return true;
       });
-  }, [donations, histFilter, search]);
+  }, [donations, histFilter, historySearch]);
 
   useEffect(() => {
     setPendingPage(1);
-  }, [prodaFilter, payFilter, search]);
+  }, [prodaFilter, payFilter, pendingSearch]);
 
   useEffect(() => {
     setHistoryPage(1);
-  }, [histFilter, search]);
+  }, [histFilter, historySearch]);
 
   const safePendingPage = Math.min(pendingPage, Math.max(1, Math.ceil(filteredPending.length / PAGE_SIZE)));
   const pagedPending = useMemo(
@@ -222,8 +224,8 @@ export default function OperatorPortal({
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              value={pendingSearch}
+              onChange={(e) => setPendingSearch(e.target.value)}
               placeholder="Cari donatur, relawan, atau no. registrasi..."
               className="w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 py-2.5 text-sm focus:outline-none focus:border-emerald-600"
             />
@@ -442,8 +444,8 @@ export default function OperatorPortal({
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
+                  value={mutasiSearch}
+                  onChange={(e) => setMutasiSearch(e.target.value)}
                   placeholder="Cari nama pengirim, no. referensi (FT...), tanggal, atau nominal..."
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 py-2 text-xs focus:outline-none focus:border-emerald-600 focus:bg-white"
                 />
@@ -459,7 +461,7 @@ export default function OperatorPortal({
             <div className="divide-y divide-slate-100">
               {allMutations
                 .filter((m) => {
-                  const q = search.trim().toLowerCase();
+                  const q = mutasiSearch.trim().toLowerCase();
                   if (!q) return true;
                   return `${m.bank} ${m.mutationDate} ${m.amount} ${m.description}`.toLowerCase().includes(q);
                 })
@@ -554,8 +556,8 @@ export default function OperatorPortal({
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            value={historySearch}
+            onChange={(e) => setHistorySearch(e.target.value)}
             placeholder="Cari no. BSZ / donatur..."
             className="w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 py-2 text-xs focus:outline-none focus:border-emerald-600"
           />

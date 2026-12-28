@@ -313,7 +313,7 @@ export default function PublicLanding({ settings, onSignIn, authState }) {
               <ol className="list-decimal pl-5 space-y-1.5 text-xs sm:text-sm text-slate-600">
                 <li>Relawan Zakat melapor donasi transfer maupun tunai langsung dari HP (status <b>PENDING</b>).</li>
                 <li>Operator Keuangan mencocokkan mutasi CSV bank atau serah terima tunai lalu klik <b>SAH</b>.</li>
-                <li>BSZ PDF terbit otomatis, siap dikirim ke WhatsApp donatur, dan capaian target Rp 6 juta langsung terbarui.</li>
+                <li>BSZ PDF terbit otomatis, siap dikirim ke WhatsApp donatur, dan capaian target {rp(cfg.targetAmount)} langsung terbarui.</li>
               </ol>
             </section>
           </div>

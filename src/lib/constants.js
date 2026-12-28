@@ -151,6 +151,11 @@ export const SALIMAH_PD_LIST = [
   'PD Belitung Timur',
 ];
 
+export function formatSalimahPdLabel(pd) {
+  if (!pd) return '';
+  return pd === 'PD Pangkalpinang' ? 'PD Pangkal Pinang' : pd;
+}
+
 export function formatBankAccountValue(acc) {
   if (!acc) return 'BSI Yakesma 7087589506';
   const num = String(acc.accountNumber || '').trim();
@@ -292,7 +297,10 @@ export function waToInternational(raw) {
 }
 
 export function getProdaCode(prodaName, prodaList = DEFAULT_PRODA_LIST) {
-  const found = prodaList.find((p) => p.name === prodaName);
+  const normalized = normalizeDomisiliName(prodaName);
+  const found = prodaList.find(
+    (p) => p.name === prodaName || normalizeDomisiliName(p.name) === normalized
+  );
   return found ? found.code : 'BBL';
 }
 

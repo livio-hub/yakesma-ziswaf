@@ -1,5 +1,5 @@
 import readXlsxFile from 'read-excel-file/browser';
-import { SALIMAH_PD_LIST } from './constants';
+import { SALIMAH_PD_LIST, normalizeDomisiliName } from './constants';
 
 export const RELAWAN_ID_REGEX = /^[A-Z0-9_-]{2,40}$/;
 
@@ -13,13 +13,16 @@ export function normalizeRelawanId(raw) {
 function matchSalimahPd(raw) {
   const s = String(raw || '').trim().toLowerCase();
   if (!s) return '';
-  const exact = SALIMAH_PD_LIST.find((pd) => pd.toLowerCase() === s);
+  const compact = s.replace(/\s+/g, '');
+  const exact = SALIMAH_PD_LIST.find(
+    (pd) => pd.toLowerCase() === s || pd.toLowerCase().replace(/\s+/g, '') === compact
+  );
   if (exact) return exact;
-  // Match by trailing region name e.g. "Bangka Barat" -> "PD Bangka Barat", "Bangka Belitung" -> "PW Bangka Belitung"
+  // Match by trailing region name e.g. "Bangka Barat" -> "PD Bangka Barat", "Pangkal Pinang" -> "PD Pangkalpinang"
   const sorted = [...SALIMAH_PD_LIST].sort((a, b) => b.length - a.length);
   for (const pd of sorted) {
     const core = pd.replace(/^(PW|PD)\s+/i, '').toLowerCase();
-    if (s.includes(core)) return pd;
+    if (s.includes(core) || compact.includes(core.replace(/\s+/g, ''))) return pd;
   }
   return '';
 }
@@ -94,7 +97,8 @@ export function parseRowsToRelawanEntries(rows) {
     seen.add(relawanId);
 
     const label = nameCol >= 0 ? String(row[nameCol] ?? '').trim().slice(0, 120) : '';
-    const proda = prodaCol >= 0 ? String(row[prodaCol] ?? '').trim().slice(0, 60) : '';
+    const rawProda = prodaCol >= 0 ? String(row[prodaCol] ?? '').trim() : '';
+    const proda = rawProda ? normalizeDomisiliName(rawProda).slice(0, 60) : '';
     const email = emailCol >= 0 ? String(row[emailCol] ?? '').trim().toLowerCase().slice(0, 180) : '';
     const rawRole = roleCol >= 0 ? String(row[roleCol] ?? '').trim().toLowerCase() : '';
     const role = rawRole.includes('admin')

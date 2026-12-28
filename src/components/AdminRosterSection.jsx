@@ -17,7 +17,14 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import { ROLE_META, SALIMAH_PD_LIST, fmtDateTime, normalizeDomisiliName } from '../lib/constants';
+import {
+  ROLE_META,
+  SALIMAH_PD_LIST,
+  SALIMAH_PD_TO_DOMISILI,
+  fmtDateTime,
+  formatSalimahPdLabel,
+  normalizeDomisiliName,
+} from '../lib/constants';
 import { SEED_RELAWAN_IDS } from '../lib/relawanSeed';
 import { normalizeRelawanId, parseRelawanFile } from '../lib/relawanImport';
 import {
@@ -150,7 +157,7 @@ export default function AdminRosterSection({
       const res = await toggleRelawanRosterCluster(item, profile);
       showToast(
         res.cluster === 'Salimah'
-          ? `ID ${item.relawanId} ditandai Salimah (${res.salimahPd}). Pilih PD-nya jika perlu.`
+          ? `ID ${item.relawanId} ditandai Salimah (${formatSalimahPdLabel(res.salimahPd)}). Pilih PD-nya jika perlu.`
           : `ID ${item.relawanId} diubah ke Klaster Umum.`
       );
     } catch (err) {
@@ -164,7 +171,7 @@ export default function AdminRosterSection({
     setTogglingId(item.relawanId);
     try {
       await updateRelawanRosterSalimahPd(item, nextPd, profile);
-      showToast(`Salimah PD untuk ${item.relawanId} disimpan: ${nextPd}.`);
+      showToast(`Salimah PD untuk ${item.relawanId} disimpan: ${formatSalimahPdLabel(nextPd)}.`);
     } catch (err) {
       showToast(`Gagal mengubah Salimah PD: ${err.message}`);
     } finally {
@@ -181,9 +188,13 @@ export default function AdminRosterSection({
 
   const handleApprove = async (u) => {
     const draft = getDraftForUser(u);
+    const finalDraft =
+      draft.cluster === 'Salimah' && draft.salimahPd
+        ? { ...draft, proda: SALIMAH_PD_TO_DOMISILI[draft.salimahPd] || draft.proda }
+        : draft;
     setBusyUid(u.uid);
     try {
-      const res = await approveRelawanIdRequest(u, draft, relawanRoster, profile);
+      const res = await approveRelawanIdRequest(u, finalDraft, relawanRoster, profile);
       showToast(
         res.createdNewRoster
           ? `Disetujui! ${u.email} resmi aktif dengan ID baru ${res.finalId} (otomatis masuk Master ID).`
@@ -194,6 +205,9 @@ export default function AdminRosterSection({
         delete next[u.uid];
         return next;
       });
+      if (unclaimedEditUid === u.uid) {
+        setUnclaimedEditUid(null);
+      }
     } catch (err) {
       showToast(`Gagal menyetujui: ${err.message}`);
     } finally {
@@ -620,7 +634,7 @@ export default function AdminRosterSection({
                 {showUnclaimed && (
                   <div className="divide-y divide-slate-200 border-t border-amber-200/70 bg-white">
                     {unclaimedUsers.map((u) => {
-                      const draft = getDraft(u);
+                      const draft = getDraftForUser(u);
                       const isExpanded = unclaimedEditUid === u.uid;
                       return (
                         <div key={u.uid} className="px-4 py-3 space-y-2.5">

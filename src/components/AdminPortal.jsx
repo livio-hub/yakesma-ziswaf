@@ -19,6 +19,7 @@ import {
   evaluateTarget,
   fmtDateTime,
   formatBankAccountValue,
+  formatSalimahPdLabel,
   matchBankAccountForDonation,
   normalizeDomisiliName,
   rp,
@@ -330,11 +331,11 @@ export default function AdminPortal({
       d.regNo,
       d.bszNumber || '-',
       d.donationDate,
-      d.proda,
+      normalizeDomisiliName(d.proda),
       d.amilId,
       d.amilName,
       userClusterByUid.get(d.amilUid) || 'Umum',
-      userSalimahPdByUid.get(d.amilUid) || '-',
+      formatSalimahPdLabel(userSalimahPdByUid.get(d.amilUid)) || '-',
       d.donorName,
       d.paymentMethod,
       d.destinationAccount,
@@ -394,7 +395,7 @@ export default function AdminPortal({
         a.user.amilId,
         a.user.name,
         a.user.cluster === 'Salimah' ? 'Salimah' : 'Umum',
-        a.user.cluster === 'Salimah' ? (a.user.salimahPd || '-') : '-',
+        a.user.cluster === 'Salimah' ? (formatSalimahPdLabel(a.user.salimahPd) || '-') : '-',
         normalizeDomisiliName(a.user.proda),
         a.txCount,
         a.achieved,
@@ -433,11 +434,11 @@ export default function AdminPortal({
         d.bszNumber || '-',
         d.donationDate,
         d.status,
-        d.proda,
+        normalizeDomisiliName(d.proda),
         d.amilId,
         d.amilName,
         userClusterByUid.get(d.amilUid) || 'Umum',
-        userSalimahPdByUid.get(d.amilUid) || '-',
+        formatSalimahPdLabel(userSalimahPdByUid.get(d.amilUid)) || '-',
         d.donorName,
         d.donorCategory,
         d.donorWa,
@@ -683,7 +684,7 @@ export default function AdminPortal({
           }
           items={salimahPdStats.list.map((x) => ({
             key: x.pd,
-            label: x.pd,
+            label: formatSalimahPdLabel(x.pd),
             shortLabel: SALIMAH_SHORT[x.pd] || x.pd.replace(/^(PW|PD)\s+/i, '').slice(0, 8),
             value: x.total,
           }))}
@@ -910,7 +911,7 @@ export default function AdminPortal({
                       )}
                       {u.cluster === 'Salimah' && (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-fuchsia-50 text-fuchsia-700 border border-fuchsia-200">
-                          Salimah{u.salimahPd ? ` · ${u.salimahPd}` : ''}
+                          Salimah{u.salimahPd ? ` · ${formatSalimahPdLabel(u.salimahPd)}` : ''}
                         </span>
                       )}
                       {u.idStatus === 'pending_approval' && (
@@ -1054,7 +1055,7 @@ export default function AdminPortal({
                           >
                             {SALIMAH_PD_LIST.map((pd) => (
                               <option key={pd} value={pd}>
-                                {pd}
+                                {formatSalimahPdLabel(pd)}
                               </option>
                             ))}
                           </select>

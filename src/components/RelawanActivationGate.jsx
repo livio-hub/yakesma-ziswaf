@@ -16,6 +16,7 @@ import {
   STATUS_META,
   fmtDate,
   fmtDateTime,
+  formatSalimahPdLabel,
   normalizeDomisiliName,
   rp,
 } from '../lib/constants';
@@ -191,7 +192,7 @@ export default function RelawanActivationGate({
                   <span className="text-slate-600">Klaster Relawan</span>
                   <span className="font-semibold text-slate-900">
                     {profile.requestedCluster === 'Salimah'
-                      ? `Salimah (${profile.requestedSalimahPd || '-'})`
+                      ? `Salimah (${formatSalimahPdLabel(profile.requestedSalimahPd) || '-'})`
                       : 'Umum'}
                   </span>
                 </div>

@@ -41,7 +41,7 @@ export default function DonationDetailSheet({
     archived: false,
   });
   const [checks, setChecks] = useState(() =>
-    donation.paymentMethod === 'Transfer' && matchedInfo ? [true, true, false] : [false, false, false]
+    donation?.paymentMethod === 'Transfer' && matchedInfo ? [true, true, false] : [false, false, false]
   );
 
   useEffect(() => {
@@ -264,18 +264,24 @@ export default function DonationDetailSheet({
                 </div>
               ) : proofState.dataUrl ? (
                 proofState.dataUrl.startsWith('data:image') ? (
-                  <a
-                    href={proofState.dataUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="block rounded-2xl overflow-hidden border border-slate-200 bg-slate-100"
-                  >
-                    <img
-                      src={proofState.dataUrl}
-                      alt="Bukti transaksi"
-                      className="w-full max-h-72 object-contain"
-                    />
-                  </a>
+                  <div className="space-y-1.5">
+                    <div className="rounded-2xl overflow-hidden border border-slate-200 bg-slate-100">
+                      <img
+                        src={proofState.dataUrl}
+                        alt="Bukti transaksi"
+                        className="w-full max-h-72 object-contain"
+                      />
+                    </div>
+                    <div className="flex justify-end">
+                      <a
+                        href={proofState.dataUrl}
+                        download={donation.proofFileName || `${donation.regNo || 'bukti'}.jpg`}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-emerald-700"
+                      >
+                        <Download className="w-3.5 h-3.5" /> Unduh Foto Bukti
+                      </a>
+                    </div>
+                  </div>
                 ) : (
                   <a
                     href={proofState.dataUrl}
