@@ -21,7 +21,7 @@ export default function VideoTutorialModal({ open, onClose }) {
                 Video Tutorial Relawan Zakat
               </div>
               <div className="text-[11px] text-emerald-800 truncate">
-                Ukuran HP (9:16) · Suara Narasi Bahasa Indonesia · 2 mnt 23 dtk
+                Ukuran HP (9:16) · Durasi 2 mnt 23 dtk
               </div>
             </div>
           </div>

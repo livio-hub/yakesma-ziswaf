@@ -348,7 +348,7 @@ export default function PublicLanding({ settings, onSignIn, authState }) {
                 Video Tutorial Penggunaan Aplikasi untuk Relawan
               </h2>
               <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                Tonton panduan suara Bahasa Indonesia ini sebelum mulai praktik agar paham alur aktivasi ID, pemilihan rekening sesuai klaster, input laporan donasi, hingga unduh BSZ PDF dan kirim ke WA donatur.
+                Silakan tonton video panduan ini sebelum mulai praktik agar paham alur aktivasi ID, pemilihan rekening sesuai klaster, input laporan donasi, hingga unduh BSZ PDF dan kirim ke WA donatur.
               </p>
               <ul className="space-y-1.5 text-xs sm:text-sm text-slate-700">
                 <li>• <b>Login Google &amp; Aktivasi ID Relawan</b> (Klaster Umum + Asal Domisili / Salimah PW-PD)</li>
