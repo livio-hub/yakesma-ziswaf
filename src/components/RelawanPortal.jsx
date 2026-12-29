@@ -13,6 +13,7 @@ import {
   evaluateTarget,
   fmtDate,
   formatSalimahPdLabel,
+  isTargetExemptRelawan,
   normalizeDomisiliName,
   rp,
 } from '../lib/constants';
@@ -59,6 +60,7 @@ export default function RelawanPortal({
     () => verifiedList.reduce((sum, d) => sum + (Number(d.totalAmount) || 0), 0),
     [verifiedList]
   );
+  const hideTarget = isTargetExemptRelawan(profile);
   const evalTarget = evaluateTarget(totalAchieved, settings.targetAmount);
 
   const filteredHistory = useMemo(() => {
@@ -86,14 +88,18 @@ export default function RelawanPortal({
   );
 
   if (activeTab === 'beranda') {
+    const isSalimah = profile.cluster === 'Salimah';
     return (
       <div className="space-y-4">
-        {/* Target Card */}
+        {/* Perolehan / Target Card */}
         <div className="rounded-3xl bg-gradient-to-br from-emerald-700 via-emerald-600 to-teal-700 text-white p-5 shadow-sm">
           <div className="flex items-center justify-between gap-2 text-xs text-emerald-100">
-            <span>Assalamu'alaikum, {profile.name}</span>
-            <span className="inline-flex items-center gap-1 bg-white/15 px-2.5 py-0.5 rounded-full">
-              <Lock className="w-3 h-3" /> {normalizeDomisiliName(profile.proda)}
+            <span className="truncate">Assalamu'alaikum, {profile.name}</span>
+            <span className="inline-flex items-center gap-1 bg-white/15 px-2.5 py-0.5 rounded-full shrink-0">
+              <Lock className="w-3 h-3" />{' '}
+              {isSalimah && profile.salimahPd
+                ? formatSalimahPdLabel(profile.salimahPd)
+                : normalizeDomisiliName(profile.proda)}
             </span>
           </div>
           <div className="flex items-end justify-between gap-3 mt-4">
@@ -101,18 +107,36 @@ export default function RelawanPortal({
               <div className="text-xs text-emerald-100">Perolehan SAH · {settings.periodLabel}</div>
               <div className="text-2xl sm:text-3xl font-bold tabular-nums mt-0.5">{rp(totalAchieved)}</div>
             </div>
-            <div className="text-right text-xs text-emerald-100">
-              Target
-              <div className="text-sm font-bold text-white tabular-nums">{rp(settings.targetAmount)}</div>
+            {hideTarget ? (
+              <div className="text-right text-xs text-emerald-100">
+                Transaksi SAH
+                <div className="text-sm font-bold text-white tabular-nums">{verifiedList.length} transaksi</div>
+              </div>
+            ) : (
+              <div className="text-right text-xs text-emerald-100">
+                Target
+                <div className="text-sm font-bold text-white tabular-nums">{rp(settings.targetAmount)}</div>
+              </div>
+            )}
+          </div>
+          {hideTarget ? (
+            <div className="flex items-center justify-between gap-2 text-xs mt-3 pt-2.5 border-t border-white/15 text-emerald-100">
+              <span className="px-2.5 py-0.5 rounded-full bg-white/15 font-semibold text-white">
+                {isSalimah ? 'Klaster Salimah' : 'Relawan Zakat'}
+              </span>
+              <span className="font-mono text-[11px]">{profile.amilId}</span>
             </div>
-          </div>
-          <div className="h-2 rounded-full bg-white/25 mt-3 overflow-hidden">
-            <div className="h-full rounded-full bg-white transition-all" style={{ width: `${evalTarget.pct}%` }} />
-          </div>
-          <div className="flex items-center justify-between gap-2 text-xs mt-2">
-            <span className="px-2.5 py-0.5 rounded-full bg-white/20 font-semibold">{evalTarget.label}</span>
-            <span>{evalTarget.diffText}</span>
-          </div>
+          ) : (
+            <>
+              <div className="h-2 rounded-full bg-white/25 mt-3 overflow-hidden">
+                <div className="h-full rounded-full bg-white transition-all" style={{ width: `${evalTarget.pct}%` }} />
+              </div>
+              <div className="flex items-center justify-between gap-2 text-xs mt-2">
+                <span className="px-2.5 py-0.5 rounded-full bg-white/20 font-semibold">{evalTarget.label}</span>
+                <span>{evalTarget.diffText}</span>
+              </div>
+            </>
+          )}
         </div>
 
         {/* Alerts */}

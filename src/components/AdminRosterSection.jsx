@@ -23,6 +23,8 @@ import {
   SALIMAH_PD_TO_DOMISILI,
   fmtDateTime,
   formatSalimahPdLabel,
+  generateAmilId,
+  isTargetExemptRelawan,
   normalizeDomisiliName,
 } from '../lib/constants';
 import { SEED_RELAWAN_IDS } from '../lib/relawanSeed';
@@ -196,7 +198,9 @@ export default function AdminRosterSection({
     try {
       const res = await approveRelawanIdRequest(u, finalDraft, relawanRoster, profile);
       showToast(
-        res.createdNewRoster
+        res.isTargetExempt
+          ? `Disetujui! ${u.email} aktif dengan kode ${res.finalId} (tanpa target Rp 6 jt).`
+          : res.createdNewRoster
           ? `Disetujui! ${u.email} resmi aktif dengan ID baru ${res.finalId} (otomatis masuk Master ID).`
           : `Disetujui! ${u.email} resmi tertaut ke ID ${res.finalId}.`
       );
@@ -398,7 +402,8 @@ export default function AdminRosterSection({
                 matchedRoster.linkedUid &&
                 matchedRoster.linkedUid !== u.uid;
               const isExactAvailable = matchedRoster && matchedRoster.status === 'available';
-              const isNewId = Boolean(normDraftId) && !matchedRoster;
+              const isAmilExempt = isTargetExemptRelawan(normDraftId);
+              const isNewId = Boolean(normDraftId) && !matchedRoster && !isAmilExempt;
               const isBusy = busyUid === u.uid;
 
               return (
@@ -437,6 +442,11 @@ export default function AdminRosterSection({
                           <AlertTriangle className="w-3.5 h-3.5" />
                           Bentrok: dipakai {matchedRoster.linkedName || matchedRoster.linkedEmail}
                         </span>
+                      ) : isAmilExempt ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-fuchsia-50 text-fuchsia-800 border border-fuchsia-200">
+                          <Sparkles className="w-3.5 h-3.5" />
+                          Kode AMIL- (Tanpa Target Rp 6 jt)
+                        </span>
                       ) : isExactAvailable ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                           <CheckCircle2 className="w-3.5 h-3.5" />
@@ -467,9 +477,24 @@ export default function AdminRosterSection({
                         onChange={(e) =>
                           setDraftField(u.uid, u, { amilId: e.target.value.toUpperCase() })
                         }
-                        placeholder="Misal: AAS01 / MIL01"
+                        placeholder="Misal: AAS01 / AMIL-..."
                         className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono font-semibold uppercase"
                       />
+                      {!isAmilExempt && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraftField(u.uid, u, {
+                              amilId: isTargetExemptRelawan(u.amilId)
+                                ? u.amilId
+                                : generateAmilId(draft.proda, settings.prodaList),
+                            })
+                          }
+                          className="mt-1 text-[10px] font-semibold text-fuchsia-700 hover:underline"
+                        >
+                          Pakai kode AMIL- (tanpa target)
+                        </button>
+                      )}
                     </div>
                     <div>
                       <label className="block text-[10px] font-semibold text-slate-500 mb-1">
@@ -590,6 +615,8 @@ export default function AdminRosterSection({
                         <Check className="w-3.5 h-3.5" />
                         {isBusy
                           ? 'Memproses...'
+                          : isAmilExempt
+                          ? `Setujui Tanpa Target (${normDraftId})`
                           : isNewId
                           ? `Setujui & Buat ID ${normDraftId}`
                           : `Setujui & Tautkan ${normDraftId || ''}`}
@@ -668,9 +695,24 @@ export default function AdminRosterSection({
                                     onChange={(e) =>
                                       setDraftField(u.uid, u, { amilId: e.target.value.toUpperCase() })
                                     }
-                                    placeholder="Misal: OKE01"
+                                    placeholder="Misal: OKE01 / AMIL-..."
                                     className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono font-semibold uppercase"
                                   />
+                                  {!isTargetExemptRelawan(draft.amilId) && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setDraftField(u.uid, u, {
+                                          amilId: isTargetExemptRelawan(u.amilId)
+                                            ? u.amilId
+                                            : generateAmilId(draft.proda, settings.prodaList),
+                                        })
+                                      }
+                                      className="mt-1 text-[10px] font-semibold text-fuchsia-700 hover:underline"
+                                    >
+                                      Pakai kode AMIL- (tanpa target)
+                                    </button>
+                                  )}
                                 </div>
                                 <div>
                                   <label className="block text-[10px] font-semibold text-slate-500 mb-1">

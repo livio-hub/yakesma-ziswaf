@@ -20,6 +20,7 @@ import {
   fmtDateTime,
   formatBankAccountValue,
   formatSalimahPdLabel,
+  isTargetExemptRelawan,
   matchBankAccountForDonation,
   normalizeDomisiliName,
   rp,
@@ -198,18 +199,32 @@ export default function AdminPortal({
     [scopedVerifiedDonations]
   );
 
-  // Per Relawan Zakat stats
+  // Per Relawan Zakat stats (pisahkan relawan bertarget vs relawan baru berkode AMIL-)
   const amilStats = useMemo(() => {
     const relawanUsers = users.filter((u) => u.active !== false);
     return relawanUsers
       .map((u) => {
         const mine = verifiedDonations.filter((d) => d.amilUid === u.uid);
         const achieved = mine.reduce((s, d) => s + (Number(d.totalAmount) || 0), 0);
+        const targetExempt = isTargetExemptRelawan(u);
         const evalTarget = evaluateTarget(achieved, settings.targetAmount);
-        return { user: u, achieved, txCount: mine.length, evalTarget };
+        return { user: u, achieved, txCount: mine.length, targetExempt, evalTarget };
       })
       .sort((a, b) => b.achieved - a.achieved);
   }, [users, verifiedDonations, settings.targetAmount]);
+
+  const targetedAmilStats = useMemo(
+    () => amilStats.filter((a) => !a.targetExempt),
+    [amilStats]
+  );
+
+  const exemptAmilStats = useMemo(
+    () =>
+      amilStats.filter(
+        (a) => a.targetExempt && (a.user.idStatus || 'verified') === 'verified'
+      ),
+    [amilStats]
+  );
 
   const userClusterByUid = useMemo(() => {
     const map = new Map();
@@ -388,10 +403,11 @@ export default function AdminPortal({
   };
 
   const exportByAmil = () => {
+    const allForCsv = [...targetedAmilStats, ...exemptAmilStats];
     downloadCsvReport(
       'laporan_panziswil_babel_target_relawan.csv',
       ['ID Relawan', 'Nama Relawan', 'Klaster', 'Salimah PD', 'Asal Domisili', 'Jumlah Transaksi SAH', 'Perolehan (Rp)', 'Target (Rp)', 'Status Target', 'Keterangan'],
-      amilStats.map((a) => [
+      allForCsv.map((a) => [
         a.user.amilId,
         a.user.name,
         a.user.cluster === 'Salimah' ? 'Salimah' : 'Umum',
@@ -399,9 +415,9 @@ export default function AdminPortal({
         normalizeDomisiliName(a.user.proda),
         a.txCount,
         a.achieved,
-        settings.targetAmount,
-        a.evalTarget.label,
-        a.evalTarget.diffText,
+        a.targetExempt ? 0 : settings.targetAmount,
+        a.targetExempt ? 'Tanpa Target (Kode AMIL-)' : a.evalTarget.label,
+        a.targetExempt ? 'Dikecualikan dari target' : a.evalTarget.diffText,
       ])
     );
     showToast('Laporan Target Relawan Zakat diunduh.');
@@ -479,9 +495,9 @@ export default function AdminPortal({
   };
 
   if (activeTab === 'dashboard') {
-    const belumCnt = amilStats.filter((a) => a.evalTarget.key === 'belum').length;
-    const capaiCnt = amilStats.filter((a) => a.evalTarget.key === 'capai').length;
-    const lewatCnt = amilStats.filter((a) => a.evalTarget.key === 'lewat').length;
+    const belumCnt = targetedAmilStats.filter((a) => a.evalTarget.key === 'belum').length;
+    const capaiCnt = targetedAmilStats.filter((a) => a.evalTarget.key === 'capai').length;
+    const lewatCnt = targetedAmilStats.filter((a) => a.evalTarget.key === 'lewat').length;
     const activeBucket = selectedAccountKey === 'ALL' ? null : accountStats.byKey.get(selectedAccountKey);
 
     return (
@@ -694,7 +710,7 @@ export default function AdminPortal({
   }
 
   if (activeTab === 'target') {
-    const filtered = amilStats.filter((a) => {
+    const filtered = targetedAmilStats.filter((a) => {
       if (targetFilter === 'Belum') return a.evalTarget.key === 'belum';
       if (targetFilter === 'Capai') return a.evalTarget.key === 'capai';
       if (targetFilter === 'Lewat') return a.evalTarget.key === 'lewat';
@@ -720,7 +736,7 @@ export default function AdminPortal({
             ))}
           </div>
           <span className="text-xs text-slate-500">
-            Target minimal: <b className="text-slate-800">{rp(settings.targetAmount)}</b> / relawan
+            Target minimal: <b className="text-slate-800">{rp(settings.targetAmount)}</b> / relawan (ID resmi)
           </span>
         </div>
 
@@ -751,6 +767,49 @@ export default function AdminPortal({
             ))
           )}
         </div>
+
+        {exemptAmilStats.length > 0 && (
+          <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+            <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+              <div>
+                <div className="font-bold text-xs text-slate-800">
+                  Relawan Tanpa Target · Kode AMIL- ({exemptAmilStats.length})
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  Dikecualikan dari hitungan Belum/Capai/Lewat Target; perolehan SAH tetap masuk Dashboard & Rekap Salimah.
+                </div>
+              </div>
+              <span className="font-bold text-xs text-emerald-700 tabular-nums shrink-0">
+                {rp(exemptAmilStats.reduce((s, a) => s + a.achieved, 0))}
+              </span>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {exemptAmilStats.map(({ user, achieved, txCount }) => (
+                <div key={user.uid} className="p-3.5 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-bold text-sm text-slate-900 truncate">{user.name}</span>
+                      {user.cluster === 'Salimah' && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-fuchsia-50 text-fuchsia-700 border border-fuchsia-200">
+                          Salimah{user.salimahPd ? ` · ${formatSalimahPdLabel(user.salimahPd)}` : ''}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs text-slate-500 truncate">
+                      {user.amilId} · {normalizeDomisiliName(user.proda)} · {txCount} transaksi SAH
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="font-bold text-sm tabular-nums text-slate-900">{rp(achieved)}</div>
+                    <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+                      Tanpa Target
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     );
   }

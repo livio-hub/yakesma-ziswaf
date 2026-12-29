@@ -24,6 +24,7 @@ import {
   generateAmilId,
   generateBszNo,
   generateRegNo,
+  isTargetExemptRelawan,
   normalizeDomisiliName,
 } from './constants';
 import { SEED_RELAWAN_IDS } from './relawanSeed';
@@ -1297,20 +1298,23 @@ export async function approveRelawanIdRequest(
       updatedAt: now,
     });
 
-    batch.set(doc(db, 'relawan_roster', finalId), {
-      relawanId: finalId,
-      label: existingRosterDoc?.label || finalName,
-      proda: finalProda,
-      cluster: finalCluster,
-      salimahPd: finalSalimahPd,
-      status: 'linked',
-      linkedUid: targetUser.uid,
-      linkedEmail: String(targetUser.email || '').toLowerCase(),
-      linkedName: finalName,
-      source: existingRosterDoc?.source || 'approval',
-      createdAt: existingRosterDoc?.createdAt || now,
-      updatedAt: now,
-    });
+    const isExemptCode = isTargetExemptRelawan(finalId);
+    if (!isExemptCode) {
+      batch.set(doc(db, 'relawan_roster', finalId), {
+        relawanId: finalId,
+        label: existingRosterDoc?.label || finalName,
+        proda: finalProda,
+        cluster: finalCluster,
+        salimahPd: finalSalimahPd,
+        status: 'linked',
+        linkedUid: targetUser.uid,
+        linkedEmail: String(targetUser.email || '').toLowerCase(),
+        linkedName: finalName,
+        source: existingRosterDoc?.source || 'approval',
+        createdAt: existingRosterDoc?.createdAt || now,
+        updatedAt: now,
+      });
+    }
 
     await batch.commit();
 
@@ -1319,9 +1323,17 @@ export async function approveRelawanIdRequest(
       entityType: 'user',
       entityId: targetUser.uid,
       actor,
-      summary: `Setujui aktivasi ${targetUser.email} -> ID ${finalId} (${finalRole}, Domisili ${finalProda}, Klaster ${finalCluster}${finalSalimahPd ? ` - ${finalSalimahPd}` : ''})${existingRosterDoc ? '' : ' [ID baru dibuat]'}`,
+      summary: `Setujui aktivasi ${targetUser.email} -> ID ${finalId} (${finalRole}, Domisili ${finalProda}, Klaster ${finalCluster}${finalSalimahPd ? ` - ${finalSalimahPd}` : ''})${
+        isExemptCode ? ' [Non-target AMIL-]' : existingRosterDoc ? '' : ' [ID baru dibuat]'
+      }`,
     });
-    return { finalId, createdNewRoster: !existingRosterDoc, cluster: finalCluster, salimahPd: finalSalimahPd };
+    return {
+      finalId,
+      createdNewRoster: !isExemptCode && !existingRosterDoc,
+      isTargetExempt: isExemptCode,
+      cluster: finalCluster,
+      salimahPd: finalSalimahPd,
+    };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `users/${targetUser.uid}`);
   }

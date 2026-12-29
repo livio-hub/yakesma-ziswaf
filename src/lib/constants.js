@@ -325,6 +325,14 @@ export function generateAmilId(prodaName, prodaList = DEFAULT_PRODA_LIST) {
   return `AMIL-${code}-${rand}`;
 }
 
+export function isTargetExemptRelawan(userOrAmilId) {
+  const raw =
+    typeof userOrAmilId === 'string'
+      ? userOrAmilId
+      : userOrAmilId?.amilId || '';
+  return String(raw).trim().toUpperCase().startsWith('AMIL-');
+}
+
 export function evaluateTarget(achieved, target) {
   const tgt = Number(target) || 6000000;
   const val = Number(achieved) || 0;
