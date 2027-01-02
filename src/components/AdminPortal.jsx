@@ -109,6 +109,7 @@ export default function AdminPortal({
   const [savingUser, setSavingUser] = useState(false);
   const [userSearch, setUserSearch] = useState('');
   const [userStatusFilter, setUserStatusFilter] = useState('all'); // all | verified | pending_approval | unclaimed
+  const [userRoleFilter, setUserRoleFilter] = useState('all'); // all | admin | keuangan | relawan
 
   // Master data state
   const [draft, setDraft] = useState(() => ({ ...settings }));
@@ -951,9 +952,15 @@ export default function AdminPortal({
           const unclaimedCnt = users.filter((u) => u.idStatus === 'unclaimed').length;
           const pendingCnt = users.filter((u) => u.idStatus === 'pending_approval').length;
           const verifiedCnt = users.filter((u) => (u.idStatus || 'verified') === 'verified').length;
+          const adminCnt = users.filter((u) => u.role === 'admin').length;
+          const keuanganCnt = users.filter((u) => u.role === 'keuangan').length;
+          const relawanCnt = users.filter((u) => (u.role || 'relawan') === 'relawan').length;
+          const hasActiveFilter = userStatusFilter !== 'all' || userRoleFilter !== 'all' || Boolean(q);
           const filteredUsers = users.filter((u) => {
             const st = u.idStatus || 'verified';
             if (userStatusFilter !== 'all' && st !== userStatusFilter) return false;
+            const roleKey = u.role || 'relawan';
+            if (userRoleFilter !== 'all' && roleKey !== userRoleFilter) return false;
             if (q) {
               const realName = getRealNameForId(u.amilId);
               const hay = `${u.name || ''} ${realName} ${u.email || ''} ${u.amilId || ''} ${normalizeDomisiliName(u.proda)} ${u.salimahPd || ''}`.toLowerCase();
@@ -981,31 +988,69 @@ export default function AdminPortal({
                     />
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
-                  {[
-                    ['all', `Semua (${users.length})`],
-                    ['verified', `Aktif (${verifiedCnt})`],
-                    ['pending_approval', `Menunggu (${pendingCnt})`],
-                    ['unclaimed', `Belum Aktivasi ID (${unclaimedCnt})`],
-                  ].map(([k, lbl]) => (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => setUserStatusFilter(k)}
-                      className={`px-2.5 py-1 rounded-full border transition ${
-                        userStatusFilter === k
-                          ? 'bg-emerald-600 text-white border-emerald-600'
-                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                    <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400 mr-0.5">Status:</span>
+                    {[
+                      ['all', `Semua (${users.length})`],
+                      ['verified', `Aktif (${verifiedCnt})`],
+                      ['pending_approval', `Menunggu (${pendingCnt})`],
+                      ['unclaimed', `Belum Aktivasi ID (${unclaimedCnt})`],
+                    ].map(([k, lbl]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => setUserStatusFilter(k)}
+                        className={`px-2.5 py-1 rounded-full border transition ${
+                          userStatusFilter === k
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                    <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400 mr-0.5">Peran:</span>
+                    {[
+                      ['all', `Semua Peran (${users.length})`],
+                      ['admin', `Admin / Pimpinan (${adminCnt})`],
+                      ['keuangan', `Operator Keuangan (${keuanganCnt})`],
+                      ['relawan', `Relawan Zakat (${relawanCnt})`],
+                    ].map(([k, lbl]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => setUserRoleFilter(k)}
+                        className={`px-2.5 py-1 rounded-full border transition ${
+                          userRoleFilter === k
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
               {filteredUsers.length === 0 ? (
-                <div className="p-8 text-center text-xs text-slate-500">
-                  Tidak ada pengguna yang cocok dengan filter / pencarian.
+                <div className="p-8 text-center text-xs text-slate-500 space-y-2">
+                  <p>Tidak ada pengguna yang cocok dengan filter / pencarian.</p>
+                  {hasActiveFilter && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserStatusFilter('all');
+                        setUserRoleFilter('all');
+                        setUserSearch('');
+                      }}
+                      className="px-3 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      Reset Filter
+                    </button>
+                  )}
                 </div>
               ) : (
                 filteredUsers.map((u) => {
