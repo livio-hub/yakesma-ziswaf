@@ -25,6 +25,7 @@ import {
   fmtDateTime,
   formatSalimahPdLabel,
   generateAmilId,
+  isBootstrapAdminProfile,
   isTargetExemptRelawan,
   normalizeDomisiliName,
 } from '../lib/constants';
@@ -33,6 +34,8 @@ import { normalizeRelawanId, parseRelawanFile } from '../lib/relawanImport';
 import {
   approveRelawanIdRequest,
   deleteRelawanRosterItem,
+  deleteUnclaimedOrPendingUser,
+  dismissUnclaimedUser,
   ensureRelawanRosterSeeded,
   importRelawanRosterBatch,
   rejectRelawanIdRequest,
@@ -52,11 +55,13 @@ export default function AdminRosterSection({
   showToast,
 }) {
   const fileInputRef = useRef(null);
+  const isBootstrapOwner = isBootstrapAdminProfile(profile);
 
   // Approval drafts per pending user uid
   const [approvalDrafts, setApprovalDrafts] = useState({});
   const [rejectingUid, setRejectingUid] = useState('');
   const [rejectReason, setRejectReason] = useState('');
+  const [confirmDeleteUid, setConfirmDeleteUid] = useState('');
   const [busyUid, setBusyUid] = useState('');
   const [togglingId, setTogglingId] = useState('');
   const [showUnclaimed, setShowUnclaimed] = useState(false);
@@ -94,13 +99,13 @@ export default function AdminRosterSection({
   const pendingRequests = useMemo(
     () =>
       users
-        .filter((u) => u.idStatus === 'pending_approval')
+        .filter((u) => u.idStatus === 'pending_approval' && u.active !== false)
         .sort((a, b) => String(b.requestedAt || b.updatedAt || '').localeCompare(String(a.requestedAt || a.updatedAt || ''))),
     [users]
   );
 
   const unclaimedUsers = useMemo(
-    () => users.filter((u) => u.idStatus === 'unclaimed'),
+    () => users.filter((u) => u.idStatus === 'unclaimed' && u.active !== false),
     [users]
   );
 
@@ -237,6 +242,39 @@ export default function AdminRosterSection({
       setRejectReason('');
     } catch (err) {
       showToast(`Gagal menolak: ${err.message}`);
+    } finally {
+      setBusyUid('');
+    }
+  };
+
+  const handleDismissUnclaimed = async (u) => {
+    setBusyUid(u.uid);
+    try {
+      await dismissUnclaimedUser(u, profile);
+      showToast(`Akun ${u.email} dinonaktifkan & dikeluarkan dari daftar aktivasi.`);
+      if (unclaimedEditUid === u.uid) setUnclaimedEditUid(null);
+      if (confirmDeleteUid === u.uid) setConfirmDeleteUid('');
+    } catch (err) {
+      showToast(`Gagal menonaktifkan: ${err.message}`);
+    } finally {
+      setBusyUid('');
+    }
+  };
+
+  const handleDeletePendingOrUnclaimed = async (u) => {
+    setBusyUid(u.uid);
+    try {
+      await deleteUnclaimedOrPendingUser(u, profile);
+      showToast(`Permintaan / akun ${u.email} berhasil dihapus.`);
+      setConfirmDeleteUid('');
+      if (unclaimedEditUid === u.uid) setUnclaimedEditUid(null);
+      setApprovalDrafts((p) => {
+        const next = { ...p };
+        delete next[u.uid];
+        return next;
+      });
+    } catch (err) {
+      showToast(`Gagal menghapus: ${err.message}`);
     } finally {
       setBusyUid('');
     }
@@ -637,11 +675,42 @@ export default function AdminRosterSection({
                         onClick={() => {
                           setRejectingUid(u.uid);
                           setRejectReason('');
+                          setConfirmDeleteUid('');
                         }}
                         className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-semibold"
                       >
                         <X className="w-3.5 h-3.5" /> Tolak
                       </button>
+                      {isBootstrapOwner && u.role !== 'admin' && (
+                        confirmDeleteUid === u.uid ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleDeletePendingOrUnclaimed(u)}
+                              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold disabled:opacity-50"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" /> Ya, Hapus
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteUid('')}
+                              className="px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-600"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => setConfirmDeleteUid(u.uid)}
+                            className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-300 text-slate-600 hover:border-rose-300 hover:text-rose-700 hover:bg-rose-50 text-xs font-semibold"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" /> Hapus
+                          </button>
+                        )
+                      )}
                     </div>
                   )}
                 </div>
@@ -802,7 +871,47 @@ export default function AdminRosterSection({
                                   </select>
                                 </div>
                               </div>
-                              <div className="flex items-center justify-end gap-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={busyUid === u.uid}
+                                    onClick={() => handleDismissUnclaimed(u)}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-amber-300 bg-white text-amber-800 hover:bg-amber-50 text-xs font-semibold disabled:opacity-50"
+                                  >
+                                    <X className="w-3.5 h-3.5" /> Tolak / Nonaktifkan
+                                  </button>
+                                  {isBootstrapOwner && u.role !== 'admin' && (
+                                    confirmDeleteUid === u.uid ? (
+                                      <div className="inline-flex items-center gap-1.5">
+                                        <button
+                                          type="button"
+                                          disabled={busyUid === u.uid}
+                                          onClick={() => handleDeletePendingOrUnclaimed(u)}
+                                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold disabled:opacity-50"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" /> Ya, Hapus
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setConfirmDeleteUid('')}
+                                          className="px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-600"
+                                        >
+                                          Batal
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        disabled={busyUid === u.uid}
+                                        onClick={() => setConfirmDeleteUid(u.uid)}
+                                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-rose-300 bg-white text-rose-700 hover:bg-rose-50 text-xs font-semibold disabled:opacity-50"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" /> Hapus
+                                      </button>
+                                    )
+                                  )}
+                                </div>
                                 <button
                                   type="button"
                                   disabled={busyUid === u.uid || !draft.amilId.trim()}

@@ -1648,5 +1648,61 @@ export async function setAdminRelawanNameAccess(targetUser, canView, actor) {
   }
 }
 
+export async function dismissUnclaimedUser(targetUser, actor) {
+  if (targetUser.role === 'admin' || targetUser.uid === actor.uid) {
+    throw new Error('Akun Admin atau akun Anda sendiri tidak dapat dinonaktifkan dari daftar ini.');
+  }
+  const now = new Date().toISOString();
+  try {
+    await updateDoc(doc(db, 'users', targetUser.uid), {
+      active: false,
+      idStatus: 'unclaimed',
+      requestedAmilId: '',
+      requestedCluster: '',
+      requestedSalimahPd: '',
+      requestNote: 'Dinonaktifkan Admin',
+      requestedAt: '',
+      updatedAt: now,
+    });
+    await writeAuditLog({
+      action: 'UPDATE_USER',
+      entityType: 'user',
+      entityId: targetUser.uid,
+      actor,
+      summary: `Nonaktifkan / tolak akun belum aktif ${targetUser.email}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${targetUser.uid}`);
+  }
+}
+
+export async function deleteUnclaimedOrPendingUser(targetUser, actor) {
+  if (!isBootstrapAdminProfile(actor)) {
+    throw new Error('Penghapusan permanen akun hanya dapat dilakukan oleh Pemilik Utama (Admin Livio).');
+  }
+  if (targetUser.role === 'admin' || targetUser.uid === actor.uid) {
+    throw new Error('Akun Admin atau akun Anda sendiri tidak dapat dihapus.');
+  }
+  if ((targetUser.idStatus || 'verified') === 'verified') {
+    throw new Error('Hanya akun yang belum teraktivasi (menunggu/belum ajukan ID) yang dapat dihapus dari antrean ini.');
+  }
+  try {
+    await deleteDoc(doc(db, 'users', targetUser.uid));
+    const emailLower = String(targetUser.email || '').trim().toLowerCase();
+    if (emailLower) {
+      await deleteDoc(doc(db, 'staff_invites', emailLower)).catch(() => {});
+    }
+    await writeAuditLog({
+      action: 'UPDATE_USER',
+      entityType: 'user',
+      entityId: targetUser.uid,
+      actor,
+      summary: `Hapus permintaan / akun belum aktif ${targetUser.email}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `users/${targetUser.uid}`);
+  }
+}
+
 
 
