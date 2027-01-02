@@ -6,6 +6,7 @@ rules_version = '2';
 //   role: string (enum ['relawan', 'keuangan', 'admin']), amilId: string (1..40), proda: string (1..60),
 //   phone: string (optional, <= 30), active: bool (required),
 //   idStatus: optional enum ['verified', 'pending_approval', 'unclaimed'] (legacy docs default 'verified'),
+//   canViewRelawanNames: optional bool (default false; only bootstrap admin may change, only true when role == 'admin'),
 //   requestedAmilId: optional string (<= 40), requestedProda: optional string (<= 60),
 //   requestNote: optional string (<= 200), requestedAt: optional string (<= 40),
 //   createdAt: string (immutable, <= 40), updatedAt: string (<= 40)
@@ -18,6 +19,9 @@ rules_version = '2';
 //   status: enum ['available', 'linked'], linkedUid: string (<= 128), linkedEmail: string (lowercase, <= 180),
 //   linkedName: string (<= 120), source: enum ['excel_seed', 'excel_import', 'manual', 'approval'],
 //   createdAt: string (immutable, <= 40), updatedAt: string (<= 40)
+// - Collection relawan_identities (ID: uppercase relawan ID e.g. AAS01, Confidential real-name directory):
+//   relawanId: string (== docId, uppercase ^[A-Z0-9_-]{2,40}$), realName: string (1..120), note: optional string (<= 200),
+//   updatedByUid: string (1..128), updatedByName: string (1..120), createdAt: string (immutable, <= 40), updatedAt: string (<= 40)
 // - Collection app_settings (ID: 'main'):
 //   targetAmount: number (> 0), periodLabel: string (1..60), zakatFitrahPerJiwa: number (>= 0),
 //   nisabEmas: number (>= 0), prodaList: list (1..30), bankAccounts: list (<= 20),
@@ -48,18 +52,19 @@ rules_version = '2';
 //   matchedDonationId (<= 128, bidirectionally verified against verified donation on update), matchedRegNo (<= 40),
 //   uploadedByUid (immutable), uploadedByName (immutable, == user.name), uploadedAt (immutable)
 // - Collection audit_logs (ID: auto, append-only immutable):
-//   action (role-restricted enum), entityType (enum ['donation', 'donation_proofs', 'bank_mutations', 'app_settings', 'user', 'staff_invites', 'relawan_roster']),
+//   action (role-restricted enum), entityType (enum ['donation', 'donation_proofs', 'bank_mutations', 'app_settings', 'user', 'staff_invites', 'relawan_roster', 'relawan_identities']),
 //   entityId (1..128, foreign donation ownership/existence verified), regNo (<= 40),
 //   actorUid (== request.auth.uid), actorName (== user.name), actorRole (== user.role),
 //   summary (1..400), createdAt (1..40)
 //
 // Access Matrix (Multi-Admin explicitly requested by user: Bootstrap Admin 'liviomayesta10@gmail.com' + Admin-promoted/invited admins):
-// - users/{uid}: get: owner or admin; list: admin; create: owner (bootstrap admin / staff_invites -> verified; uninvited -> unclaimed relawan);
-//   update: active owner (name/phone/updatedAt if verified; or manual ID request -> pending_approval if unclaimed/pending_approval) or admin (bootstrap admin protected);
+// - users/{uid}: get: owner or admin; list: admin; create: owner (bootstrap admin / staff_invites -> verified; uninvited -> unclaimed relawan; canViewRelawanNames false);
+//   update: active owner (name/phone/updatedAt if verified; or manual ID request -> pending_approval if unclaimed/pending_approval) or admin (bootstrap admin protected; only bootstrap admin may change canViewRelawanNames);
 //   delete: bootstrap admin only (for non-admin, non-self test account reset).
 // - staff_invites/{emailKey}: get: admin or verified email matching emailKey; list/create/update: admin only;
 //   delete: admin, or verified invitee atomically when claiming users/{uid} (single-use consumption).
 // - relawan_roster/{relawanId}: get/list/create/update: admin only; delete: admin only when status == 'available'.
+// - relawan_identities/{relawanId}: get/list: bootstrap admin OR active admin with canViewRelawanNames == true; create/update/delete: bootstrap admin only.
 // - app_settings/main: get: public singleton (nisab, fitrah, official bank accounts, akad catalog — no PII); list: never; create/update: admin (updatedBy verified); delete: never.
 // - donors/{donorId}: get: operator/admin or verified active owner (null-safe on UID-prefixed ID);
 //   list: operator/admin or verified active ownerUid; create/update: verified owner or admin; delete: bootstrap admin only (test-data reset).
@@ -73,7 +78,7 @@ rules_version = '2';
 //   update: verified owner relawan or admin only while parent donation is pending or rejected (locked once verified);
 //   delete: bootstrap admin (test-data reset), or admin when parent donation status == 'verified' (annual archive photo pruning).
 // - bank_mutations/{mutationId}: get/list/create/update: operator/admin (bidirectional verification); delete: bootstrap admin only (test-data reset).
-// - audit_logs/{logId}: get/list: admin only; create: verified active user with verified actor/role/action/entity (RESET_TEST_DATA bootstrap admin only); update/delete: never.
+// - audit_logs/{logId}: get/list: admin only; create: verified active user with verified actor/role/action/entity (RESET_TEST_DATA & relawan_identities actions bootstrap admin only); update/delete: never.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -126,6 +131,15 @@ service cloud.firestore {
     function isAdmin() {
       return isBootstrapAdmin()
         || (isVerifiedEmail() && userDocExists() && isAdminDoc(currentUserData()));
+    }
+
+    function isNameViewerDoc(u) {
+      return isAdminDoc(u) && u.get('canViewRelawanNames', false) == true;
+    }
+
+    function canViewRelawanNames() {
+      return isBootstrapAdmin()
+        || (isVerifiedEmail() && userDocExists() && isNameViewerDoc(currentUserData()));
     }
 
     function isVerifiedUser() {
@@ -225,8 +239,8 @@ service cloud.firestore {
       return data.keys().hasAll(['uid', 'name', 'email', 'role', 'amilId', 'proda', 'active', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
           'uid', 'name', 'email', 'role', 'amilId', 'proda', 'phone', 'active', 'cluster', 'salimahPd',
-          'idStatus', 'requestedAmilId', 'requestedProda', 'requestedCluster', 'requestedSalimahPd',
-          'requestNote', 'requestedAt', 'createdAt', 'updatedAt'
+          'idStatus', 'canViewRelawanNames', 'requestedAmilId', 'requestedProda', 'requestedCluster',
+          'requestedSalimahPd', 'requestNote', 'requestedAt', 'createdAt', 'updatedAt'
         ])
         && isStringBetween(data.uid, 1, 128)
         && isStringBetween(data.name, 1, 120)
@@ -240,6 +254,7 @@ service cloud.firestore {
         && (!('cluster' in data) || data.cluster in ['Umum', 'Salimah'])
         && (!('salimahPd' in data) || isValidSalimahPd(data.salimahPd))
         && (!('idStatus' in data) || data.idStatus in ['verified', 'pending_approval', 'unclaimed'])
+        && (!('canViewRelawanNames' in data) || (data.canViewRelawanNames is bool && (data.canViewRelawanNames == false || data.role == 'admin')))
         && (!('requestedAmilId' in data) || (data.requestedAmilId is string && data.requestedAmilId.size() <= 40 && data.requestedAmilId.matches('^$|^[A-Z0-9_-]{2,40}$')))
         && isOptionalString(data, 'requestedProda', 60)
         && (!('requestedCluster' in data) || data.requestedCluster in ['', 'Umum', 'Salimah'])
@@ -266,6 +281,19 @@ service cloud.firestore {
         && ((data.status == 'available' && data.linkedUid == '' && data.linkedEmail == '' && data.linkedName == '')
           || (data.status == 'linked' && data.linkedEmail.size() > 0))
         && data.source in ['excel_seed', 'excel_import', 'manual', 'approval']
+        && isStringBetween(data.createdAt, 1, 40)
+        && isStringBetween(data.updatedAt, 1, 40);
+    }
+
+    function isValidRelawanIdentity(data, docId) {
+      return data.keys().hasAll(['relawanId', 'realName', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['relawanId', 'realName', 'note', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'])
+        && docId.matches('^[A-Z0-9_-]{2,40}$')
+        && data.relawanId == docId
+        && isStringBetween(data.realName, 1, 120)
+        && isOptionalString(data, 'note', 200)
+        && isStringBetween(data.updatedByUid, 1, 128)
+        && isStringBetween(data.updatedByName, 1, 120)
         && isStringBetween(data.createdAt, 1, 40)
         && isStringBetween(data.updatedAt, 1, 40);
     }
@@ -404,7 +432,7 @@ service cloud.firestore {
       return data.keys().hasAll(['action', 'entityType', 'entityId', 'actorUid', 'actorName', 'actorRole', 'summary', 'createdAt'])
         && data.keys().hasOnly(['action', 'entityType', 'entityId', 'regNo', 'actorUid', 'actorName', 'actorRole', 'summary', 'createdAt'])
         && isStringBetween(data.action, 1, 60)
-        && data.entityType in ['donation', 'donation_proofs', 'bank_mutations', 'app_settings', 'user', 'staff_invites', 'relawan_roster']
+        && data.entityType in ['donation', 'donation_proofs', 'bank_mutations', 'app_settings', 'user', 'staff_invites', 'relawan_roster', 'relawan_identities']
         && isStringBetween(data.entityId, 1, 128)
         && isOptionalString(data, 'regNo', 40)
         && isStringBetween(data.actorUid, 1, 128)
@@ -427,6 +455,7 @@ service cloud.firestore {
             && request.resource.data.role == 'admin'
             && request.resource.data.get('idStatus', 'verified') == 'verified')
           || (!isBootstrapAdmin()
+            && request.resource.data.get('canViewRelawanNames', false) == false
             && hasActiveInvite(request.auth.token.email.lower())
             && !existsAfter(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower()))
             && request.resource.data.role == inviteData(request.auth.token.email.lower()).role
@@ -436,6 +465,7 @@ service cloud.firestore {
             && request.resource.data.get('salimahPd', '') == inviteData(request.auth.token.email.lower()).get('salimahPd', '')
             && request.resource.data.get('idStatus', 'verified') == 'verified')
           || (!isBootstrapAdmin()
+            && request.resource.data.get('canViewRelawanNames', false) == false
             && !hasActiveInvite(request.auth.token.email.lower())
             && request.resource.data.role == 'relawan'
             && request.resource.data.proda == 'Pangkalpinang'
@@ -452,18 +482,19 @@ service cloud.firestore {
       allow update: if isValidUser(request.resource.data)
         && areImmutableFieldsUnchanged(['uid', 'email', 'createdAt'])
         && ((isAdmin()
+            && (isBootstrapAdmin() || areImmutableFieldsUnchanged(['canViewRelawanNames']))
             && (resource.data.email != 'liviomayesta10@gmail.com'
               || (isBootstrapAdmin() && request.resource.data.role == 'admin' && request.resource.data.active == true && request.resource.data.get('idStatus', 'verified') == 'verified'))
             && (uid != request.auth.uid || (request.resource.data.role == 'admin' && request.resource.data.active == true && request.resource.data.get('idStatus', 'verified') == 'verified')))
           || (isOwner(uid)
             && resource.data.active == true
-            && areImmutableFieldsUnchanged(['role', 'proda', 'amilId', 'active', 'cluster', 'salimahPd', 'idStatus', 'requestedAmilId', 'requestedProda', 'requestedCluster', 'requestedSalimahPd', 'requestNote', 'requestedAt'])
+            && areImmutableFieldsUnchanged(['role', 'proda', 'amilId', 'active', 'cluster', 'salimahPd', 'idStatus', 'canViewRelawanNames', 'requestedAmilId', 'requestedProda', 'requestedCluster', 'requestedSalimahPd', 'requestNote', 'requestedAt'])
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'phone', 'updatedAt']))
           || (isOwner(uid)
             && resource.data.active == true
             && resource.data.get('idStatus', 'verified') in ['unclaimed', 'pending_approval']
             && request.resource.data.idStatus == 'pending_approval'
-            && areImmutableFieldsUnchanged(['role', 'proda', 'amilId', 'active', 'cluster', 'salimahPd'])
+            && areImmutableFieldsUnchanged(['role', 'proda', 'amilId', 'active', 'cluster', 'salimahPd', 'canViewRelawanNames'])
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'name', 'phone', 'idStatus', 'requestedAmilId', 'requestedProda', 'requestedCluster', 'requestedSalimahPd', 'requestNote', 'requestedAt', 'updatedAt'
             ])
@@ -502,6 +533,22 @@ service cloud.firestore {
         && isValidRelawanRoster(request.resource.data, relawanId)
         && areImmutableFieldsUnchanged(['relawanId', 'createdAt']);
       allow delete: if isAdmin() && resource.data.status == 'available';
+    }
+
+    match /relawan_identities/{relawanId} {
+      allow get, list: if canViewRelawanNames();
+      allow create: if isBootstrapAdmin()
+        && userDocExists()
+        && isValidRelawanIdentity(request.resource.data, relawanId)
+        && request.resource.data.updatedByUid == request.auth.uid
+        && request.resource.data.updatedByName == currentUserData().get('name', '');
+      allow update: if isBootstrapAdmin()
+        && userDocExists()
+        && isValidRelawanIdentity(request.resource.data, relawanId)
+        && areImmutableFieldsUnchanged(['relawanId', 'createdAt'])
+        && request.resource.data.updatedByUid == request.auth.uid
+        && request.resource.data.updatedByName == currentUserData().get('name', '');
+      allow delete: if isBootstrapAdmin();
     }
 
     match /app_settings/{settingId} {
@@ -597,9 +644,15 @@ service cloud.firestore {
         && request.resource.data.actorName == u.get('name', '')
         && ((isBootstrapAdmin()
             && request.resource.data.actorRole == 'admin'
-            && request.resource.data.action == 'RESET_TEST_DATA'
-            && request.resource.data.entityType == 'app_settings'
-            && request.resource.data.entityId == 'reset_test_data')
+            && ((request.resource.data.action == 'RESET_TEST_DATA'
+                && request.resource.data.entityType == 'app_settings'
+                && request.resource.data.entityId == 'reset_test_data')
+              || (request.resource.data.action in [
+                  'UPSERT_RELAWAN_IDENTITY', 'IMPORT_RELAWAN_IDENTITIES', 'DELETE_RELAWAN_IDENTITY'
+                ]
+                && request.resource.data.entityType == 'relawan_identities')
+              || (request.resource.data.action == 'UPDATE_RELAWAN_NAME_ACCESS'
+                && request.resource.data.entityType == 'user')))
           || ((isBootstrapAdmin() || isAdminDoc(u))
             && request.resource.data.actorRole == 'admin'
             && request.resource.data.action in [

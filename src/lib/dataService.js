@@ -24,6 +24,7 @@ import {
   generateAmilId,
   generateBszNo,
   generateRegNo,
+  isBootstrapAdminProfile,
   isTargetExemptRelawan,
   normalizeDomisiliName,
 } from './constants';
@@ -714,6 +715,15 @@ export async function updateUserByAdmin(targetUser, updates, actor) {
     requestedAt: '',
     updatedAt: now,
   };
+  if (isBootstrapAdminProfile(actor)) {
+    if (updates.role !== 'admin') {
+      if (targetUser.canViewRelawanNames === true || updates.canViewRelawanNames !== undefined) {
+        payload.canViewRelawanNames = false;
+      }
+    } else if (typeof updates.canViewRelawanNames === 'boolean') {
+      payload.canViewRelawanNames = updates.canViewRelawanNames;
+    }
+  }
   try {
     await updateDoc(doc(db, 'users', targetUser.uid), payload);
     const emailLower = String(targetUser.email || '').trim().toLowerCase();
@@ -1481,6 +1491,160 @@ export async function resetTestData({ includeTestUsers = false } = {}, actor) {
     return counts;
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, 'reset_test_data');
+  }
+}
+
+export function subscribeRelawanIdentities(onData) {
+  return onSnapshot(
+    collection(db, 'relawan_identities'),
+    (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      list.sort((a, b) => String(a.relawanId || a.id).localeCompare(String(b.relawanId || b.id)));
+      onData(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'relawan_identities')
+  );
+}
+
+export async function upsertRelawanIdentity(input, existingIdentities, actor) {
+  if (!isBootstrapAdminProfile(actor)) {
+    throw new Error('Hanya Pemilik Utama (Admin Livio) yang dapat mengelola daftar nama asli ID Relawan.');
+  }
+  const relawanId = normalizeRelawanId(input.relawanId);
+  if (!RELAWAN_ID_REGEX.test(relawanId)) {
+    throw new Error('ID Relawan wajib 2-40 karakter huruf/angka (contoh: AAS01 atau MIL01).');
+  }
+  const realName = String(input.realName || '').trim().slice(0, 120);
+  if (!realName) {
+    throw new Error('Nama asli relawan wajib diisi.');
+  }
+  const note = String(input.note || '').trim().slice(0, 200);
+  const existing = (existingIdentities || []).find((x) => x.relawanId === relawanId);
+  const now = new Date().toISOString();
+
+  const payload = {
+    relawanId,
+    realName,
+    note,
+    updatedByUid: actor.uid,
+    updatedByName: String(actor.name || '').slice(0, 120),
+    createdAt: existing?.createdAt || now,
+    updatedAt: now,
+  };
+
+  try {
+    await setDoc(doc(db, 'relawan_identities', relawanId), payload);
+    // Intentionally omit realName from audit summary so non-authorized admins cannot read secret names from audit_logs
+    await writeAuditLog({
+      action: 'UPSERT_RELAWAN_IDENTITY',
+      entityType: 'relawan_identities',
+      entityId: relawanId,
+      actor,
+      summary: existing
+        ? `Perbarui data nama asli (rahasia) untuk ID ${relawanId}`
+        : `Tambahkan data nama asli (rahasia) untuk ID ${relawanId}`,
+    });
+    return { relawanId, updated: Boolean(existing) };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `relawan_identities/${relawanId}`);
+  }
+}
+
+export async function importRelawanIdentitiesBatch(entries, existingIdentities, actor) {
+  if (!isBootstrapAdminProfile(actor)) {
+    throw new Error('Hanya Pemilik Utama (Admin Livio) yang dapat mengimpor daftar nama asli ID Relawan.');
+  }
+  const valid = (entries || []).filter(
+    (e) => RELAWAN_ID_REGEX.test(e.relawanId) && String(e.realName || '').trim().length > 0
+  );
+  if (valid.length === 0) {
+    return { added: 0, updated: 0 };
+  }
+
+  const existingMap = new Map((existingIdentities || []).map((x) => [x.relawanId, x]));
+  const now = new Date().toISOString();
+  let added = 0;
+  let updated = 0;
+
+  try {
+    for (let i = 0; i < valid.length; i += 250) {
+      const batch = writeBatch(db);
+      for (const item of valid.slice(i, i + 250)) {
+        const prev = existingMap.get(item.relawanId);
+        if (prev) updated++;
+        else added++;
+        batch.set(doc(db, 'relawan_identities', item.relawanId), {
+          relawanId: item.relawanId,
+          realName: String(item.realName).trim().slice(0, 120),
+          note: String(item.note || prev?.note || '').trim().slice(0, 200),
+          updatedByUid: actor.uid,
+          updatedByName: String(actor.name || '').slice(0, 120),
+          createdAt: prev?.createdAt || now,
+          updatedAt: now,
+        });
+      }
+      await batch.commit();
+    }
+
+    await writeAuditLog({
+      action: 'IMPORT_RELAWAN_IDENTITIES',
+      entityType: 'relawan_identities',
+      entityId: `batch_${valid.length}`,
+      actor,
+      summary: `Impor Excel/CSV direktori nama asli ID Relawan: ${added} baru, ${updated} diperbarui`,
+    });
+
+    return { added, updated };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'relawan_identities');
+  }
+}
+
+export async function deleteRelawanIdentity(relawanId, actor) {
+  if (!isBootstrapAdminProfile(actor)) {
+    throw new Error('Hanya Pemilik Utama (Admin Livio) yang dapat menghapus nama asli ID Relawan.');
+  }
+  const cleanId = normalizeRelawanId(relawanId);
+  try {
+    await deleteDoc(doc(db, 'relawan_identities', cleanId));
+    await writeAuditLog({
+      action: 'DELETE_RELAWAN_IDENTITY',
+      entityType: 'relawan_identities',
+      entityId: cleanId,
+      actor,
+      summary: `Hapus data nama asli (rahasia) untuk ID ${cleanId}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `relawan_identities/${cleanId}`);
+  }
+}
+
+export async function setAdminRelawanNameAccess(targetUser, canView, actor) {
+  if (!isBootstrapAdminProfile(actor)) {
+    throw new Error('Hanya Pemilik Utama (Admin Livio) yang dapat mengatur izin lihat nama asli ID Relawan.');
+  }
+  if (targetUser.role !== 'admin') {
+    throw new Error('Izin lihat nama asli ID Relawan hanya dapat diberikan kepada akun berperanan Admin.');
+  }
+  const now = new Date().toISOString();
+  const nextVal = Boolean(canView);
+  try {
+    await updateDoc(doc(db, 'users', targetUser.uid), {
+      canViewRelawanNames: nextVal,
+      updatedAt: now,
+    });
+    await writeAuditLog({
+      action: 'UPDATE_RELAWAN_NAME_ACCESS',
+      entityType: 'user',
+      entityId: targetUser.uid,
+      actor,
+      summary: nextVal
+        ? `Berikan akses lihat nama asli ID Relawan kepada Admin ${targetUser.email}`
+        : `Cabut akses lihat nama asli ID Relawan dari Admin ${targetUser.email}`,
+    });
+    return nextVal;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${targetUser.uid}`);
   }
 }
 

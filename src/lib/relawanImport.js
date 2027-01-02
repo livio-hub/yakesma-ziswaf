@@ -170,3 +170,120 @@ export async function parseRelawanFile(file) {
   const parsed = parseRowsToRelawanEntries(rows);
   return { ...parsed, sheetName: 'CSV' };
 }
+
+export function parseRowsToRelawanIdentities(rows) {
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return { entries: [], duplicateCount: 0, invalidCount: 0, missingNameCount: 0 };
+  }
+
+  let headerIdx = -1;
+  let idCol = -1;
+  let nameCol = -1;
+  let noteCol = -1;
+
+  for (let i = 0; i < Math.min(10, rows.length); i++) {
+    const row = rows[i] || [];
+    const norm = row.map((c) => String(c ?? '').trim().toLowerCase());
+    const foundId = norm.findIndex(
+      (h) =>
+        h === 'id' ||
+        h === 'id relawan' ||
+        h === 'id_relawan' ||
+        h === 'id amil' ||
+        h === 'amilid' ||
+        h === 'kode' ||
+        h === 'kode relawan' ||
+        h === 'npt' ||
+        h === 'username'
+    );
+    const foundName = norm.findIndex(
+      (h) =>
+        h === 'nama' ||
+        h === 'name' ||
+        h.includes('nama asli') ||
+        h.includes('nama lengkap') ||
+        h.includes('nama relawan') ||
+        h.includes('nama')
+    );
+    if (foundId !== -1 && foundName !== -1 && foundId !== foundName) {
+      headerIdx = i;
+      idCol = foundId;
+      nameCol = foundName;
+      noteCol = norm.findIndex(
+        (h, idx) =>
+          idx !== foundId &&
+          idx !== foundName &&
+          (h.includes('catatan') || h.includes('ket') || h.includes('note') || h.includes('domisili') || h.includes('wilayah'))
+      );
+      break;
+    }
+  }
+
+  // Fallback for headerless 2-column sheet: [ID, Nama]
+  let startRow = headerIdx + 1;
+  if (headerIdx === -1) {
+    startRow = 0;
+    idCol = 0;
+    nameCol = 1;
+    noteCol = 2;
+  }
+
+  const byId = new Map();
+  let duplicateCount = 0;
+  let invalidCount = 0;
+  let missingNameCount = 0;
+
+  for (let r = startRow; r < rows.length; r++) {
+    const row = rows[r] || [];
+    const rawId = row[idCol];
+    const rawName = row[nameCol];
+    if (
+      (rawId === null || rawId === undefined || String(rawId).trim() === '') &&
+      (rawName === null || rawName === undefined || String(rawName).trim() === '')
+    ) {
+      continue;
+    }
+    const relawanId = normalizeRelawanId(rawId);
+    if (!RELAWAN_ID_REGEX.test(relawanId)) {
+      invalidCount++;
+      continue;
+    }
+    const realName = String(rawName ?? '').trim().slice(0, 120);
+    if (!realName) {
+      missingNameCount++;
+      continue;
+    }
+    const note = noteCol >= 0 ? String(row[noteCol] ?? '').trim().slice(0, 200) : '';
+    if (byId.has(relawanId)) {
+      duplicateCount++;
+    }
+    byId.set(relawanId, { relawanId, realName, note });
+  }
+
+  return {
+    entries: Array.from(byId.values()),
+    duplicateCount,
+    invalidCount,
+    missingNameCount,
+  };
+}
+
+export async function parseRelawanIdentityFile(file) {
+  const name = String(file?.name || '').toLowerCase();
+  if (name.endsWith('.xlsx')) {
+    const sheets = await readXlsxFile(file);
+    let best = { entries: [], duplicateCount: 0, invalidCount: 0, missingNameCount: 0, sheetName: '' };
+    for (const sh of sheets || []) {
+      const parsed = parseRowsToRelawanIdentities(sh.data || []);
+      if (parsed.entries.length > best.entries.length) {
+        best = { ...parsed, sheetName: sh.sheet || '' };
+      }
+    }
+    return best;
+  }
+
+  const text = await file.text();
+  const rows = parseCsvLines(text);
+  const parsed = parseRowsToRelawanIdentities(rows);
+  return { ...parsed, sheetName: 'CSV' };
+}

@@ -8,6 +8,7 @@ import {
   Clock,
   Database,
   FileSpreadsheet,
+  Lock,
   Plus,
   Search,
   Sparkles,
@@ -46,6 +47,8 @@ export default function AdminRosterSection({
   settings,
   users,
   relawanRoster = [],
+  identityMap = null,
+  canViewRelawanNames = false,
   showToast,
 }) {
   const fileInputRef = useRef(null);
@@ -121,8 +124,10 @@ export default function AdminRosterSection({
       if (rosterFilter === 'linked' && r.status !== 'linked') return false;
       if (rosterFilter === 'salimah' && r.cluster !== 'Salimah') return false;
       if (!q) return true;
+      const realName = canViewRelawanNames && identityMap ? (identityMap.get(r.relawanId)?.realName || '') : '';
       return (
         r.relawanId.toLowerCase().includes(q) ||
+        realName.toLowerCase().includes(q) ||
         (r.label || '').toLowerCase().includes(q) ||
         (r.linkedEmail || '').toLowerCase().includes(q) ||
         (r.linkedName || '').toLowerCase().includes(q) ||
@@ -131,7 +136,7 @@ export default function AdminRosterSection({
         (r.salimahPd || '').toLowerCase().includes(q)
       );
     });
-  }, [relawanRoster, rosterFilter, rosterSearch]);
+  }, [relawanRoster, rosterFilter, rosterSearch, canViewRelawanNames, identityMap]);
 
   const getDraftForUser = (u) => {
     const existing = approvalDrafts[u.uid];
@@ -425,6 +430,11 @@ export default function AdminRosterSection({
                       <div className="text-xs text-slate-500 mt-0.5">
                         {u.email} {u.phone ? `· WA ${u.phone}` : ''} · Domisili: <b>{normalizeDomisiliName(u.requestedProda) || '-'}</b>
                       </div>
+                      {canViewRelawanNames && normDraftId && identityMap?.get(normDraftId)?.realName && (
+                        <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 text-[11px] font-semibold text-indigo-800">
+                          <Lock className="w-3 h-3" /> Nama Asli ({normDraftId}): {identityMap.get(normDraftId).realName}
+                        </div>
+                      )}
                       {u.requestNote && (
                         <div className="text-xs text-slate-600 mt-1 italic">"{u.requestNote}"</div>
                       )}
@@ -1129,6 +1139,7 @@ export default function AdminRosterSection({
             <div className="divide-y divide-slate-100 max-h-[380px] overflow-y-auto">
               {filteredRoster.slice(0, visibleCount).map((r) => {
                 const isSalimah = r.cluster === 'Salimah';
+                const realName = canViewRelawanNames && identityMap ? (identityMap.get(r.relawanId)?.realName || '') : '';
                 return (
                   <div
                     key={r.relawanId}
@@ -1139,6 +1150,12 @@ export default function AdminRosterSection({
                         {r.relawanId}
                       </span>
                       <div className="min-w-0">
+                        {realName && (
+                          <div className="inline-flex items-center gap-1 text-xs font-bold text-indigo-800 truncate max-w-full">
+                            <Lock className="w-3 h-3 shrink-0" />
+                            <span className="truncate">{realName}</span>
+                          </div>
+                        )}
                         {r.status === 'linked' ? (
                           <>
                             <div className="text-xs font-semibold text-slate-900 truncate">

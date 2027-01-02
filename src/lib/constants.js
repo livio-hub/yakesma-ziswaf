@@ -333,6 +333,19 @@ export function isTargetExemptRelawan(userOrAmilId) {
   return String(raw).trim().toUpperCase().startsWith('AMIL-');
 }
 
+export function isBootstrapAdminProfile(profile) {
+  return (
+    String(profile?.email || '').trim().toLowerCase() ===
+    BOOTSTRAP_ADMIN_EMAIL.toLowerCase()
+  );
+}
+
+export function canProfileViewRelawanNames(profile) {
+  if (!profile || profile.active === false) return false;
+  if (isBootstrapAdminProfile(profile)) return true;
+  return profile.role === 'admin' && profile.canViewRelawanNames === true;
+}
+
 export function evaluateTarget(achieved, target) {
   const tgt = Number(target) || 6000000;
   const val = Number(achieved) || 0;

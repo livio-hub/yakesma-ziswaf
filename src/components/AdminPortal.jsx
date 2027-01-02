@@ -3,6 +3,7 @@ import {
   Building2,
   Check,
   Download,
+  Lock,
   Plus,
   Save,
   Search,
@@ -16,16 +17,19 @@ import {
   ROLE_META,
   SALIMAH_PD_LIST,
   SEGMENTS,
+  canProfileViewRelawanNames,
   evaluateTarget,
   fmtDateTime,
   formatBankAccountValue,
   formatSalimahPdLabel,
+  isBootstrapAdminProfile,
   isTargetExemptRelawan,
   matchBankAccountForDonation,
   normalizeDomisiliName,
   rp,
 } from '../lib/constants';
 import { downloadCsvReport } from '../lib/csvParser';
+import { normalizeRelawanId } from '../lib/relawanImport';
 import {
   deleteStaffInvite,
   saveAppSettings,
@@ -33,6 +37,7 @@ import {
 } from '../lib/dataService';
 import BackupPanel from './BackupPanel';
 import AdminRosterSection from './AdminRosterSection';
+import AdminRelawanNamesSection from './AdminRelawanNamesSection';
 import ReceiptSeriesChart from './ReceiptSeriesChart';
 import {
   DonutChartCard,
@@ -74,12 +79,30 @@ export default function AdminPortal({
   users,
   staffInvites = [],
   relawanRoster = [],
+  relawanIdentities = [],
   donors,
   donations,
   dbMutations,
   auditLogs,
   showToast,
 }) {
+  const isBootstrapOwner = isBootstrapAdminProfile(profile);
+  const canViewNames = canProfileViewRelawanNames(profile);
+  const identityMap = useMemo(() => {
+    const map = new Map();
+    if (!canViewNames) return map;
+    relawanIdentities.forEach((x) => {
+      const key = normalizeRelawanId(x.relawanId || x.id);
+      if (key) map.set(key, x);
+    });
+    return map;
+  }, [relawanIdentities, canViewNames]);
+
+  const getRealNameForId = (amilId) => {
+    if (!canViewNames || !amilId) return '';
+    return identityMap.get(normalizeRelawanId(amilId))?.realName || '';
+  };
+
   const [selectedAccountKey, setSelectedAccountKey] = useState('ALL');
   const [targetFilter, setTargetFilter] = useState('Semua');
   const [editingUser, setEditingUser] = useState(null);
@@ -404,21 +427,28 @@ export default function AdminPortal({
 
   const exportByAmil = () => {
     const allForCsv = [...targetedAmilStats, ...exemptAmilStats];
+    const headers = canViewNames
+      ? ['ID Relawan', 'Nama Asli (Rahasia)', 'Nama Tampil', 'Klaster', 'Salimah PD', 'Asal Domisili', 'Jumlah Transaksi SAH', 'Perolehan (Rp)', 'Target (Rp)', 'Status Target', 'Keterangan']
+      : ['ID Relawan', 'Nama Relawan', 'Klaster', 'Salimah PD', 'Asal Domisili', 'Jumlah Transaksi SAH', 'Perolehan (Rp)', 'Target (Rp)', 'Status Target', 'Keterangan'];
     downloadCsvReport(
       'laporan_panziswil_babel_target_relawan.csv',
-      ['ID Relawan', 'Nama Relawan', 'Klaster', 'Salimah PD', 'Asal Domisili', 'Jumlah Transaksi SAH', 'Perolehan (Rp)', 'Target (Rp)', 'Status Target', 'Keterangan'],
-      allForCsv.map((a) => [
-        a.user.amilId,
-        a.user.name,
-        a.user.cluster === 'Salimah' ? 'Salimah' : 'Umum',
-        a.user.cluster === 'Salimah' ? (formatSalimahPdLabel(a.user.salimahPd) || '-') : '-',
-        normalizeDomisiliName(a.user.proda),
-        a.txCount,
-        a.achieved,
-        a.targetExempt ? 0 : settings.targetAmount,
-        a.targetExempt ? 'Tanpa Target (Kode AMIL-)' : a.evalTarget.label,
-        a.targetExempt ? 'Dikecualikan dari target' : a.evalTarget.diffText,
-      ])
+      headers,
+      allForCsv.map((a) => {
+        const base = [
+          a.user.amilId,
+          ...(canViewNames ? [getRealNameForId(a.user.amilId) || '-'] : []),
+          a.user.name,
+          a.user.cluster === 'Salimah' ? 'Salimah' : 'Umum',
+          a.user.cluster === 'Salimah' ? (formatSalimahPdLabel(a.user.salimahPd) || '-') : '-',
+          normalizeDomisiliName(a.user.proda),
+          a.txCount,
+          a.achieved,
+          a.targetExempt ? 0 : settings.targetAmount,
+          a.targetExempt ? 'Tanpa Target (Kode AMIL-)' : a.evalTarget.label,
+          a.targetExempt ? 'Dikecualikan dari target' : a.evalTarget.diffText,
+        ];
+        return base;
+      })
     );
     showToast('Laporan Target Relawan Zakat diunduh.');
   };
@@ -744,27 +774,37 @@ export default function AdminPortal({
           {filtered.length === 0 ? (
             <div className="p-10 text-center text-sm text-slate-500">Tidak ada relawan pada kategori ini.</div>
           ) : (
-            filtered.map(({ user, achieved, txCount, evalTarget }) => (
-              <div key={user.uid} className="p-4 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="font-bold text-sm text-slate-900 truncate">{user.name}</div>
-                    <div className="text-xs text-slate-500 truncate">
-                      {user.amilId} · {normalizeDomisiliName(user.proda)} · {txCount} transaksi SAH
+            filtered.map(({ user, achieved, txCount, evalTarget }) => {
+              const realName = getRealNameForId(user.amilId);
+              return (
+                <div key={user.uid} className="p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-bold text-sm text-slate-900 truncate">{user.name}</span>
+                        {realName && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200">
+                            <Lock className="w-2.5 h-2.5" /> {realName}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-slate-500 truncate">
+                        {user.amilId} · {normalizeDomisiliName(user.proda)} · {txCount} transaksi SAH
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="font-bold text-sm tabular-nums text-slate-900">{rp(achieved)}</div>
+                      <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold border ${evalTarget.badgeClass}`}>
+                        {evalTarget.diffText}
+                      </span>
                     </div>
                   </div>
-                  <div className="text-right shrink-0">
-                    <div className="font-bold text-sm tabular-nums text-slate-900">{rp(achieved)}</div>
-                    <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold border ${evalTarget.badgeClass}`}>
-                      {evalTarget.diffText}
-                    </span>
+                  <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                    <div className={`h-full rounded-full ${evalTarget.barClass}`} style={{ width: `${evalTarget.pct}%` }} />
                   </div>
                 </div>
-                <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
-                  <div className={`h-full rounded-full ${evalTarget.barClass}`} style={{ width: `${evalTarget.pct}%` }} />
-                </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
 
@@ -784,29 +824,37 @@ export default function AdminPortal({
               </span>
             </div>
             <div className="divide-y divide-slate-100">
-              {exemptAmilStats.map(({ user, achieved, txCount }) => (
-                <div key={user.uid} className="p-3.5 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-bold text-sm text-slate-900 truncate">{user.name}</span>
-                      {user.cluster === 'Salimah' && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-fuchsia-50 text-fuchsia-700 border border-fuchsia-200">
-                          Salimah{user.salimahPd ? ` · ${formatSalimahPdLabel(user.salimahPd)}` : ''}
-                        </span>
-                      )}
+              {exemptAmilStats.map(({ user, achieved, txCount }) => {
+                const realName = getRealNameForId(user.amilId);
+                return (
+                  <div key={user.uid} className="p-3.5 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-bold text-sm text-slate-900 truncate">{user.name}</span>
+                        {realName && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200">
+                            <Lock className="w-2.5 h-2.5" /> {realName}
+                          </span>
+                        )}
+                        {user.cluster === 'Salimah' && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-fuchsia-50 text-fuchsia-700 border border-fuchsia-200">
+                            Salimah{user.salimahPd ? ` · ${formatSalimahPdLabel(user.salimahPd)}` : ''}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-slate-500 truncate">
+                        {user.amilId} · {normalizeDomisiliName(user.proda)} · {txCount} transaksi SAH
+                      </div>
                     </div>
-                    <div className="text-xs text-slate-500 truncate">
-                      {user.amilId} · {normalizeDomisiliName(user.proda)} · {txCount} transaksi SAH
+                    <div className="text-right shrink-0">
+                      <div className="font-bold text-sm tabular-nums text-slate-900">{rp(achieved)}</div>
+                      <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+                        Tanpa Target
+                      </span>
                     </div>
                   </div>
-                  <div className="text-right shrink-0">
-                    <div className="font-bold text-sm tabular-nums text-slate-900">{rp(achieved)}</div>
-                    <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
-                      Tanpa Target
-                    </span>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -831,11 +879,22 @@ export default function AdminPortal({
 
     return (
       <div className="space-y-4">
+        {canViewNames && (
+          <AdminRelawanNamesSection
+            profile={profile}
+            users={users}
+            relawanIdentities={relawanIdentities}
+            showToast={showToast}
+          />
+        )}
+
         <AdminRosterSection
           profile={profile}
           settings={settings}
           users={users}
           relawanRoster={relawanRoster}
+          identityMap={identityMap}
+          canViewRelawanNames={canViewNames}
           showToast={showToast}
         />
 
@@ -896,7 +955,8 @@ export default function AdminPortal({
             const st = u.idStatus || 'verified';
             if (userStatusFilter !== 'all' && st !== userStatusFilter) return false;
             if (q) {
-              const hay = `${u.name || ''} ${u.email || ''} ${u.amilId || ''} ${normalizeDomisiliName(u.proda)} ${u.salimahPd || ''}`.toLowerCase();
+              const realName = getRealNameForId(u.amilId);
+              const hay = `${u.name || ''} ${realName} ${u.email || ''} ${u.amilId || ''} ${normalizeDomisiliName(u.proda)} ${u.salimahPd || ''}`.toLowerCase();
               if (!hay.includes(q)) return false;
             }
             return true;
@@ -954,18 +1014,29 @@ export default function AdminPortal({
             const isPrimaryOwner =
               String(u.email || '').toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
             const lockRoleOrActive = u.uid === profile.uid || isPrimaryOwner;
+            const realName = getRealNameForId(u.amilId);
             return (
               <div key={u.uid} className="p-4 space-y-3">
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-bold text-sm text-slate-900">{u.name}</span>
+                      {realName && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200">
+                          <Lock className="w-2.5 h-2.5" /> {realName}
+                        </span>
+                      )}
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${rMeta.badgeClass}`}>
                         {rMeta.label}
                       </span>
                       {isPrimaryOwner && (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-600 text-white">
                           Pemilik Utama
+                        </span>
+                      )}
+                      {isBootstrapOwner && !isPrimaryOwner && u.role === 'admin' && u.canViewRelawanNames === true && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                          <Lock className="w-2.5 h-2.5" /> Akses Nama Asli
                         </span>
                       )}
                       {u.cluster === 'Salimah' && (
@@ -1009,6 +1080,7 @@ export default function AdminPortal({
                                 salimahPd: u.salimahPd || SALIMAH_PD_LIST[0],
                                 amilId: u.amilId,
                                 active: u.active !== false,
+                                canViewRelawanNames: u.canViewRelawanNames === true,
                               },
                             }
                       )
@@ -1050,7 +1122,14 @@ export default function AdminPortal({
                           value={editingUser.form.role}
                           disabled={lockRoleOrActive}
                           onChange={(e) =>
-                            setEditingUser((p) => ({ ...p, form: { ...p.form, role: e.target.value } }))
+                            setEditingUser((p) => ({
+                              ...p,
+                              form: {
+                                ...p.form,
+                                role: e.target.value,
+                                canViewRelawanNames: e.target.value === 'admin' ? p.form.canViewRelawanNames : false,
+                              },
+                            }))
                           }
                           className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs disabled:bg-slate-100"
                         >
@@ -1121,6 +1200,22 @@ export default function AdminPortal({
                         </div>
                       )}
                     </div>
+                    {isBootstrapOwner && !isPrimaryOwner && editingUser.form.role === 'admin' && (
+                      <label className="flex items-center gap-2 rounded-lg bg-indigo-50 border border-indigo-200 px-3 py-2 text-xs font-medium text-indigo-900 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={editingUser.form.canViewRelawanNames === true}
+                          onChange={(e) =>
+                            setEditingUser((p) => ({
+                              ...p,
+                              form: { ...p.form, canViewRelawanNames: e.target.checked },
+                            }))
+                          }
+                          className="accent-indigo-600"
+                        />
+                        <span>Izinkan Admin ini melihat Direktori Nama Asli ID Relawan (rahasia)</span>
+                      </label>
+                    )}
                     <div className="flex items-center justify-between gap-2">
                       <label className="inline-flex items-center gap-2 text-xs text-slate-700">
                         <input

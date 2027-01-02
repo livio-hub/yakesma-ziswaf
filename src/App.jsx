@@ -18,7 +18,12 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { DEFAULT_APP_SETTINGS, ROLE_META, normalizeDomisiliName } from './lib/constants';
+import {
+  DEFAULT_APP_SETTINGS,
+  ROLE_META,
+  canProfileViewRelawanNames,
+  normalizeDomisiliName,
+} from './lib/constants';
 import { auth, logoutUser, signInWithGoogle } from './lib/firebase';
 import {
   ensureAppSettings,
@@ -30,6 +35,7 @@ import {
   subscribeDonations,
   subscribeDonors,
   subscribePersonalDonorDonations,
+  subscribeRelawanIdentities,
   subscribeRelawanRoster,
   subscribeSettings,
   subscribeStaffInvites,
@@ -75,6 +81,7 @@ export default function App() {
   const [users, setUsers] = useState([]);
   const [staffInvites, setStaffInvites] = useState([]);
   const [relawanRoster, setRelawanRoster] = useState([]);
+  const [relawanIdentities, setRelawanIdentities] = useState([]);
   const [donors, setDonors] = useState([]);
   const [donations, setDonations] = useState([]);
   const [personalDonorDonations, setPersonalDonorDonations] = useState([]);
@@ -120,6 +127,7 @@ export default function App() {
         setUsers([]);
         setStaffInvites([]);
         setRelawanRoster([]);
+        setRelawanIdentities([]);
         setDonors([]);
         setDonations([]);
         setPersonalDonorDonations([]);
@@ -190,6 +198,11 @@ export default function App() {
         unsubs.push(subscribeRelawanRoster(setRelawanRoster));
         unsubs.push(subscribeAuditLogs(setAuditLogs));
       }
+      if (canProfileViewRelawanNames(profile)) {
+        unsubs.push(subscribeRelawanIdentities(setRelawanIdentities));
+      } else {
+        setRelawanIdentities([]);
+      }
     } catch (err) {
       setAppError(err.message || 'Gagal menyinkronkan data.');
     }
@@ -197,7 +210,7 @@ export default function App() {
     return () => {
       unsubs.forEach((u) => u?.());
     };
-  }, [profile?.uid, profile?.role, profile?.email, profile?.active, profile?.idStatus]);
+  }, [profile?.uid, profile?.role, profile?.email, profile?.active, profile?.idStatus, profile?.canViewRelawanNames]);
 
   const handleSignIn = async () => {
     setAuthState({ loading: true, error: '', needsStandalone: false });
@@ -673,6 +686,7 @@ export default function App() {
               users={users}
               staffInvites={staffInvites}
               relawanRoster={relawanRoster}
+              relawanIdentities={relawanIdentities}
               donors={donors}
               donations={donations}
               dbMutations={dbMutations}
