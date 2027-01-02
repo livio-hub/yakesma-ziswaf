@@ -673,6 +673,7 @@ export default function App() {
               dbMutations={dbMutations}
               localMutations={localMutations}
               setLocalMutations={setLocalMutations}
+              onNavigateTab={setActiveTab}
               onSelectDonation={(donation, matchedInfo) => setSelectedDetail({ donation, matchedInfo })}
               showToast={showToast}
             />

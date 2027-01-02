@@ -30,6 +30,7 @@ export default function OperatorPortal({
   dbMutations,
   localMutations,
   setLocalMutations,
+  onNavigateTab,
   onSelectDonation,
   showToast,
 }) {
@@ -61,6 +62,21 @@ export default function OperatorPortal({
 
   const pendingDonations = useMemo(
     () => donations.filter((d) => d.status === 'pending'),
+    [donations]
+  );
+
+  const verifiedDonations = useMemo(
+    () => donations.filter((d) => d.status === 'verified'),
+    [donations]
+  );
+
+  const verifiedTotal = useMemo(
+    () => verifiedDonations.reduce((sum, d) => sum + (Number(d.totalAmount) || 0), 0),
+    [verifiedDonations]
+  );
+
+  const rejectedCount = useMemo(
+    () => donations.filter((d) => d.status === 'rejected').length,
     [donations]
   );
 
@@ -200,22 +216,40 @@ export default function OperatorPortal({
   if (activeTab === 'antrean') {
     const matchedCount = pendingDonations.filter((d) => Boolean(matchMap[d.id])).length;
     const cashCount = pendingDonations.filter((d) => d.paymentMethod === 'Cash').length;
+    const openVerifiedHistory = () => {
+      setHistFilter('Sah');
+      onNavigateTab?.('riwayat');
+    };
 
     return (
       <div className="space-y-4">
-        <div className="grid grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3 text-center">
-            <div className="text-xl sm:text-2xl font-bold text-amber-700">{pendingDonations.length}</div>
-            <div className="text-[11px] font-medium text-amber-700">Total Pending</div>
+            <div className="text-xl sm:text-2xl font-bold text-amber-700 tabular-nums">{pendingDonations.length}</div>
+            <div className="text-[11px] font-semibold text-amber-800">Antrean Pending</div>
+            <div className="text-[10px] text-amber-700/80 mt-0.5">Menunggu verifikasi</div>
           </div>
-          <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3 text-center">
-            <div className="text-xl sm:text-2xl font-bold text-emerald-700">{matchedCount}</div>
-            <div className="text-[11px] font-medium text-emerald-700">Mutasi Cocok</div>
+          <div className="rounded-2xl bg-teal-50 border border-teal-200 p-3 text-center">
+            <div className="text-xl sm:text-2xl font-bold text-teal-700 tabular-nums">{matchedCount}</div>
+            <div className="text-[11px] font-semibold text-teal-800">Cocok Mutasi CSV</div>
+            <div className="text-[10px] text-teal-700/80 mt-0.5">Dari antrean pending</div>
           </div>
           <div className="rounded-2xl bg-sky-50 border border-sky-200 p-3 text-center">
-            <div className="text-xl sm:text-2xl font-bold text-sky-700">{cashCount}</div>
-            <div className="text-[11px] font-medium text-sky-700">Laporan Tunai</div>
+            <div className="text-xl sm:text-2xl font-bold text-sky-700 tabular-nums">{cashCount}</div>
+            <div className="text-[11px] font-semibold text-sky-800">Pending Tunai</div>
+            <div className="text-[10px] text-sky-700/80 mt-0.5">Antrean serah terima</div>
           </div>
+          <button
+            type="button"
+            onClick={openVerifiedHistory}
+            className="rounded-2xl bg-emerald-50 border border-emerald-200 hover:bg-emerald-100/70 transition p-3 text-center"
+          >
+            <div className="text-xl sm:text-2xl font-bold text-emerald-700 tabular-nums">{verifiedDonations.length}</div>
+            <div className="text-[11px] font-semibold text-emerald-800">Sudah SAH ›</div>
+            <div className="text-[10px] font-medium text-emerald-700/90 mt-0.5 truncate tabular-nums">
+              {rp(verifiedTotal)}
+            </div>
+          </button>
         </div>
 
         {/* Search & Filters */}
@@ -266,8 +300,17 @@ export default function OperatorPortal({
         <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
           <div className="divide-y divide-slate-100">
             {filteredPending.length === 0 ? (
-              <div className="p-10 text-center text-sm text-slate-500">
-                Tidak ada transaksi yang menunggu verifikasi.
+              <div className="p-10 text-center text-sm text-slate-500 space-y-2.5">
+                <p>Tidak ada transaksi yang menunggu verifikasi.</p>
+                {pendingDonations.length === 0 && verifiedDonations.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={openVerifiedHistory}
+                    className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold transition"
+                  >
+                    Lihat {verifiedDonations.length} transaksi SAH ({rp(verifiedTotal)}) di Riwayat ›
+                  </button>
+                )}
               </div>
             ) : (
               pagedPending.map((d) => {
@@ -537,8 +580,12 @@ export default function OperatorPortal({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2 justify-between">
-        <div className="flex gap-1.5">
-          {['Semua', 'Sah', 'Ditolak'].map((f) => (
+        <div className="flex flex-wrap gap-1.5">
+          {[
+            ['Semua', `Semua (${verifiedDonations.length + rejectedCount})`],
+            ['Sah', `Sah (${verifiedDonations.length})`],
+            ['Ditolak', `Ditolak (${rejectedCount})`],
+          ].map(([f, lbl]) => (
             <button
               key={f}
               onClick={() => setHistFilter(f)}
@@ -548,7 +595,7 @@ export default function OperatorPortal({
                   : 'bg-white text-slate-600 border-slate-200'
               }`}
             >
-              {f}
+              {lbl}
             </button>
           ))}
         </div>
